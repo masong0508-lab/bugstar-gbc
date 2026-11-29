@@ -12,6 +12,30 @@ static void deliver(GbcLinkSession *a,GbcLinkSession *b,uint16_t tick){
     assert(!gbc_link_unpack(&read,bytes));
     assert(gbc_link_receive(b,&read,tick)==1);
 }
+static void guest_restarts(uint8_t previous_seq){
+    GbcLinkSession host,guest;
+    gbc_link_init(&host,1,GBL_MODE_COOP,0xBEEFu);
+    gbc_link_init(&guest,2,GBL_MODE_COOP,0xBEEFu);
+    deliver(&host,&guest,1);
+    gbc_link_set_ready(&host,1);gbc_link_set_ready(&guest,1);
+    guest.tx_seq=previous_seq;deliver(&guest,&host,2);
+    deliver(&host,&guest,3);
+    assert(gbc_link_can_play(&host) && gbc_link_can_play(&guest));
+    /* Restart before the host can time out; the new counter may appear
+     * newer, older, or equal under the ordinary anti-replay arithmetic. */
+    gbc_link_init(&guest,2,GBL_MODE_COOP,0xBEEFu);
+    deliver(&guest,&host,4);
+    assert(host.connected && host.reconnecting);
+    assert(!host.local_ready && !host.peer_ready && !host.peer_active);
+    assert(!gbc_link_can_play(&host) && !gbc_link_can_play(&guest));
+    deliver(&host,&guest,5);
+    gbc_link_set_ready(&guest,1);deliver(&guest,&host,6);
+    assert(!gbc_link_can_play(&host) && !gbc_link_can_play(&guest));
+    gbc_link_set_ready(&host,1);deliver(&host,&guest,7);
+    assert(gbc_link_can_play(&host) && gbc_link_can_play(&guest));
+    deliver(&guest,&host,8);
+    assert(!host.reconnecting && !guest.reconnecting);
+}
 int main(void){
     GbcLinkPacket a,b={0},old;
     uint8_t wire[GBL_BYTES],bad[GBL_BYTES];
@@ -62,6 +86,9 @@ int main(void){
     old=b;old.seed=0xBADu;
     assert(gbc_link_receive(&guest,&old,105)==-1);
     assert(gbc_link_can_play(&guest));
-    puts("GBC link codec: 10k frames, corruption/version/replay and 2-peer Ready/reconnect PASS");
+    guest_restarts(140);
+    guest_restarts(30);
+    guest_restarts(0);
+    puts("GBC link codec: 10k frames, corruption/version/replay, timeout and immediate rejoin PASS");
     return 0;
 }

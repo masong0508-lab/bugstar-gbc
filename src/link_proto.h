@@ -23,7 +23,7 @@ typedef struct GbcLinkPacket {
 typedef struct GbcLinkSession {
     uint32_t seed;
     uint16_t last_rx_tick;
-    uint8_t role,mode,tx_seq,peer_seq,seen_seq;
+    uint8_t role,mode,tx_seq,peer_seq,seen_seq,peer_hello;
     uint8_t connected,local_ready,peer_ready,local_active,peer_active,reconnecting;
 } GbcLinkSession;
 int8_t gbc_link_pack(uint8_t out[GBL_BYTES],const GbcLinkPacket *p);
