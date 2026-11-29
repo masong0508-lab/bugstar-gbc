@@ -53,7 +53,7 @@ void gbc_link_set_active(GbcLinkSession *s,uint8_t active){
 }
 static void gbl_reset_peer(GbcLinkSession *s){
     s->connected=0;s->peer_ready=0;s->peer_active=0;
-    s->local_ready=0;s->seen_seq=0;s->reconnecting=1;
+    s->local_ready=0;s->seen_seq=0;s->peer_hello=0;s->reconnecting=1;
 }
 void gbc_link_timeout(GbcLinkSession *s,uint16_t tick){
     if(s && s->role && s->connected &&
@@ -72,11 +72,15 @@ int8_t gbc_link_receive(GbcLinkSession *s,const GbcLinkPacket *p,uint16_t now){
     if(!s || !p || !s->role || p->seed!=s->seed ||
        (p->flags&GBL_FLAG_MODE)!=s->mode)return -1;
     if(p->kind<GBL_HELLO || p->kind>GBL_BYE)return -2;
+    /* Cable packets arrive in order. HELLO after data is a peer restart,
+     * even when it reuses the seed and resets its sequence. Repeated
+     * HELLO during the same handshake must not erase a new confirmation. */
+    if(p->kind==GBL_HELLO && s->connected && !s->peer_hello)gbl_reset_peer(s);
     if(s->seen_seq){
         seq=(uint8_t)(p->seq-s->peer_seq);
         if(!seq || seq>127u)return -3; /* wrap-aware anti-replay */
     }
-    s->seen_seq=1;s->peer_seq=p->seq;
+    s->seen_seq=1;s->peer_seq=p->seq;s->peer_hello=(p->kind==GBL_HELLO);
     s->last_rx_tick=now;
     if(p->kind==GBL_BYE){
         gbl_reset_peer(s);return 1;
