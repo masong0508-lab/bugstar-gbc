@@ -7,17 +7,56 @@ jobs:
       - uses: actions/checkout@v4
       - name: Validate clear handheld instrument explanations and guide memory
         run: python3 tests/guide_page_test.py
+      - name: Audit kart WRAM scratch and fixed interrupt buffer separation
+        run: python3 tools/check_kart_wram.py
+      - name: Test kart shield lifetime, collision protection and item timers
+        run: python3 tools/check_kart_items.py
+      - name: Test kart directional control, turbo caps and off-road recovery
+        run: python3 tools/check_kart_control.py
+      - name: Verify weather RNG, town text bounds, and errands under UBSan
+        run: python3 tools/check_weather_towns.py
       - name: Check 3D cockpit, space docking and perspective continuity
         run: python3 tools/check_space3d.py
+      - name: Test 2D/3D pirate salvage, full supplies and pickup memory safety
+        run: python3 tools/check_salvage.py
+      - name: Test all 256 space destinations, landing, docking and pirate delays
+        run: python3 tools/check_space_runtime.py
+      - name: Exercise all space arena waves and final completion
+        run: python3 tools/check_space_arena.py
+      - name: Verify station contract choices and reward safety
+        run: python3 tools/check_station_contracts.py
       - name: Validate expanded bestiary sprites, AI and save compatibility
         run: python3 tools/check_monsters.py
+      - name: Check actual dungeon generation, unique spawns and queen safety
+        run: python3 tools/check_dungeon_spawn_runtime.py
+      - name: Test real GBC quest code for 256-world softlocks and story spoilers
+        run: python3 tools/check_quests.py
+      - name: Validate GBC memory continuity and paced 20-column ending
+        run: python3 tools/check_story.py
+      - name: Run real queen-victory memory dialogue under sanitizers
+        run: python3 tools/check_queen_memory_runtime.py
+      - name: Check Bolt's current-world directions across 256 procedural stars
+        run: python3 tools/check_bolt_guidance.py
+      - name: Test bounty jobs for kill, ore and pirate counter wrap
+        run: python3 tools/check_bounties.py
+      - name: Exercise responsive mining scoring, cash-out and VRAM write bounds
+        run: python3 tools/check_mining_runtime.py
+      - name: Check split-enemy rewards, potion retention and dungeon input
+        run: python3 tools/check_dungeon_combat.py
       - name: Host tests (save system + menus)
         run: make test
-      - name: Install GBDK-2020
+      - name: Validate actual GBC link packet codec and both Ready confirmations
+        run: make link-test
+      - name: Install pinned GBDK-2020 4.5.0 (custom palette ABI)
         run: |
-          curl -sL https://github.com/gbdk-2020/gbdk-2020/releases/latest/download/gbdk-linux64.tar.gz | tar xz -C /opt
+          # 4.6 changes the palette ABI; clr.c implements the 4.5 OLDCALL API.
+          curl --fail --show-error --silent --location --retry 3 https://github.com/gbdk-2020/gbdk-2020/releases/download/4.5.0/gbdk-linux64.tar.gz | tar xz -C /opt
       - name: Build
         run: make -j2 GBDK_HOME=/opt/gbdk
+      - name: Build dedicated two-console link-cable diagnostic ROM
+        run: make link-rom GBDK_HOME=/opt/gbdk
+      - name: Validate diagnostic ROM header
+        run: python3 tools/check_rom_header.py link.gbc
       - name: Validate final ROM image and GBC cartridge checksums
         run: python3 tools/check_rom_header.py bugstar.gbc
       - name: Headless GBC emulator boot and title-button smoke test
@@ -33,6 +72,24 @@ jobs:
             sleep 4
           done
           /tmp/bugstar-pyboy/bin/python tools/smoke_gbc.py bugstar.gbc smoke/boot.png
+      - name: Two real linked GBC emulators exchange Ready over serial
+        timeout-minutes: 8
+        run: |
+          python3 -m venv /tmp/gbc-link-pyboy
+          for attempt in 1 2 3; do
+            if /tmp/gbc-link-pyboy/bin/pip install --quiet --retries 5 --timeout 45 "pyboy>=2.9,<3" pillow; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then exit 1; fi
+            sleep 4
+          done
+          /tmp/gbc-link-pyboy/bin/python tools/link_pair_smoke.py link.gbc smoke/link
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gbc-two-real-linked-emulators
+          path: smoke/link/*.png
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
           name: gbc-real-emulator-capture
@@ -40,3 +97,5 @@ jobs:
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with: { name: bugstar-gbc, path: bugstar.gbc }
+      - uses: actions/upload-artifact@v4
+        with: { name: gbc-link-diagnostic-unverified-hardware, path: link.gbc }

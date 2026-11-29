@@ -28,6 +28,7 @@
 #include "warp.h"
 #include "econ.h"
 #include "loot.h"
+#include "salvage.h"
 #include "elite.h"
 #include "xtra.h"
 #include "space_int.h"
@@ -123,7 +124,8 @@ static UINT8 story_boss_finish(void){
     return 1;
 }
 static UINT8 ar_wave, ar_left, ar_bombs, ar_gap, ar_pause, ar_boss;       /* the Arena: wave, pirates still to come, bombs, spawn gap, pause, the next one is the flagship */
-static UINT16 ar_gold, ar_kills;
+static UINT32 ar_gold;
+static UINT16 ar_kills;
 static UINT8 lvl3(void){ UINT8 l = arena_on ? ar_wave : sv.zone; return l > 8 ? 8 : l; }   /* how hard the pirates are */
 static void orb_fire(P3 *p, INT8 sp){
     UINT8 i;
@@ -138,11 +140,16 @@ static void orb_fire(P3 *p, INT8 sp){
 static void pod_drop(P3 *p){
     UINT8 i;
     if((rnd() & 127) >= 60) return;                                        /* about half */
-    for(i = 0; i < NPOD3; i++) if(!pod[i].life){ pod[i].x = p->x; pod[i].y = p->y; pod[i].z = p->z; pod[i].g = rnd() & 7; pod[i].life = 250; return; }
+    for(i = 0; i < NPOD3; i++) if(!pod[i].life){
+        UINT8 r=rnd()&15;
+        pod[i].x=p->x; pod[i].y=p->y; pod[i].z=p->z;
+        pod[i].g=r==0?SALV_FUEL:r==1?SALV_REPAIR:(rnd()&7);
+        pod[i].life=250; return; }
 }
 
 /* ---------------------------------------------------------------- the flight (many small functions: one big one makes SDCC crawl) */
-static UINT8 cool, turn_h, spawn_t, regen, dock_lock;  /* prevent repeat station menus without teleporting */
+static UINT8 cool, turn_h, regen, dock_lock;  /* prevent repeat station menus without teleporting */
+static UINT16 spawn_t;                     /* respawn delays are 260..387 ticks */
 static const UINT8 gun_cool3[6] = { 16, 13, 11, 9, 8, 7 };
 
 static void fly(UINT8 k, UINT8 frame){
@@ -159,7 +166,7 @@ static void fly(UINT8 k, UINT8 frame){
     want = brake ? 0 : (k & J_B) ? 56 + 6 * UPG(UP_TURBO) : 24 + 2 * UPG(UP_ENGINE);
     /* B+DOWN brakes anywhere. B alone is turbo in open space and
        becomes a precision brake in a docking zone. */
-    if(near_pl != 255 || near_st != 255) want = (k & J_B) ? 0 : 12;
+    if(near_pl != STAR_NONE || near_st != STAR_NONE) want = (k & J_B) ? 0 : 12;
     if(vel < want){ vel += 2; if(vel > want) vel = want; }
     else if(vel > want){ vel -= 3; if(vel < want) vel = want; }
     shx += (vfx * vel) >> 6; shy += (vfy * vel) >> 6; sz += (vfz * vel) >> 6;
@@ -252,23 +259,26 @@ static void step_orbs(void){
         if(aabs(dx) < 11 && aabs(dy) < 11 && aabs(dz) < 11){ o->life = 0; hurt3(2 + lvl3() / 2); }
     }
 }
-static void step_pods(void){                                                /* fly into a crate */
+static void step_pods(void){
     UINT8 i;
-    for(i = 0; i < NPOD3; i++){ Pod3 *q = &pod[i];
-        INT16 dx, dy, dz, r = 22 + 6 * UPG(UP_MAGNET);
+    for(i=0;i<NPOD3;i++){ Pod3 *q=&pod[i];
+        INT16 dx,dy,dz,r=22+6*UPG(UP_MAGNET);
         if(!q->life) continue;
         q->life--;
-        dx = unit(q->x, shx); dy = unit(q->y, shy); dz = (q->z - sz) >> 4;
-        if(aabs(dx) < r && aabs(dy) < r && aabs(dz) < r){
-            UINT8 n = 1 + (rnd() % 3), room = HOLD_CAP() > econ_load() ? HOLD_CAP() - econ_load() : 0;
-            q->life = 0;
-            if(!room) say3("THE HOLD IS FULL");
-            else {
-                char b[24], *d;
-                if(n > room) n = room;
-                sv.el.cargo[q->g] += n; sfx(SFX_PICK);
-                d = u16s(b, n); d = scat(d, " "); good_label(q->g, d); while(*d) d++;
-                scat(d, " ADDED"); say3(b);
+        dx=unit(q->x,shx); dy=unit(q->y,shy); dz=(q->z-sz)>>4;
+        if(aabs(dx)<r && aabs(dy)<r && aabs(dz)<r){
+            UINT8 n=1+(rnd()%3), got=0, what=salvage_take(q->g,n,&got);
+            char b[24], *d=b;
+            q->life=0; sfx(SFX_PICK);
+            if(what==SALV_GOODS){
+                d=u16s(b,got); d=scat(d," "); good_label(q->g,d);
+                while(*d) d++; scat(d," ADDED"); say3(b);
+            } else {
+                if(what==SALV_GAS) d=scat(d,"FUEL +");
+                else if(what==SALV_HP) d=scat(d,"HULL +");
+                else if(what==SALV_MP) d=scat(d,"MANA +");
+                else d=scat(d,"SALVAGED ");
+                u16s(d,got); say3(b);
             }
         }
     }
@@ -278,7 +288,7 @@ static void step_spawn(void){                                               /* n
     if(story_boss_state){ return; }        /* no random reinforcements during the finale */
     if(spawn_t){ spawn_t--; return; }
     for(i = 0; i < NP3; i++) if(pir[i].st) alive++;
-    if(alive < maxp && near_st == 255 && near_pl == 255) pirate_spawn(0);
+    if(alive < maxp && near_st == STAR_NONE && near_pl == STAR_NONE) pirate_spawn(0);
     spawn_t = 260 + (rnd() & 127);
 }
 /* the sprite list: the cross and the target mark, shots, pirates, crates, dust, then worlds and stations nearest first */
@@ -314,11 +324,24 @@ static UINT8 chart(void){                                                   /* S
 /* ================================================================ the Arena
    A hovering ship, waves of pirates from all round, every 4th wave a flagship that fires three orbs at once. B drops a bomb (clears the
    orbs, hurts every pirate). Gold for every kill and every wave; a wreck halves the pay. The best wave is kept in the save. */
+/* Three repeating encounters plus flagship waves, with a final flagship
+   at 99. No changes to the bounded ship pool or the save record. */
+static UINT8 ar_is_boss(UINT8 wave){return wave==99||!(wave&3);}
+static UINT8 ar_roster(UINT8 wave){
+    UINT8 n=2+wave/2;
+    if(n>8)n=8;
+    if(ar_is_boss(wave))return wave==99?8:3;
+    if((wave&3)==3&&n>3)n=3;
+    return n;
+}
+static UINT8 ar_spacing(UINT8 wave){
+    return ar_is_boss(wave)?55:(wave&3)==1?65:(wave&3)==2?30:80;
+}
 static void wave_start(void){
-    char b[16], *d = scat(b, "WAVE "); d = u16s(d, ar_wave); *d = 0;
-    ar_boss = !(ar_wave & 3);
-    ar_left = ar_boss ? 3 : (ar_wave / 2 + 2 > 8 ? 8 : ar_wave / 2 + 2);
-    ar_pause = 100; ar_gap = 0; say3(b);
+    ar_boss = ar_is_boss(ar_wave);
+    ar_left = ar_roster(ar_wave);
+    ar_pause = 100; ar_gap = 0;
+    say3(ar_wave==99?"FINAL FLAGSHIP":ar_boss?"FLAGSHIP ESCORT":(ar_wave&3)==1?"PATROL WAVE":(ar_wave&3)==2?"SWARM WAVE":"ELITE WAVE");
 }
 static void ar_spawn(void){
     UINT8 i, alive = 0, cap = 1 + ar_wave / 2;
@@ -330,13 +353,13 @@ static void ar_spawn(void){
         P3 *p = pirate_spawn(ar_boss);
         if(p){
             if(ar_boss){ p->hp = 10 + 2 * ar_wave; ar_boss = 0; }
-            else { p->hp = 2 + ar_wave / 3 + (sv.level > 8 ? 1 : 0); }
-            ar_left--; ar_gap = 45;
+            else { p->hp = 2 + ar_wave / 3 + (sv.level > 8 ? 1 : 0) + ((ar_wave&3)==3?3:0); }
+            ar_left--; ar_gap = ar_spacing(ar_wave);
         }
     } else if(!ar_left && !alive){
         ar_gold += 20 + 8 * ar_wave; sfx(SFX_FANFARE);
-        if(!(ar_wave & 3) && ar_bombs < 3) ar_bombs++;
-        if(ar_wave < 99) ar_wave++;
+        if(ar_is_boss(ar_wave) && ar_bombs < 3) ar_bombs++;
+        if(++ar_wave==100)return; /* explicit completion, not endless wave 99 */
         wave_start();
     }
 }
@@ -358,7 +381,7 @@ static void ar_arrow(void){                                                 /* a
 /* The story pointer must stay on the Technobeast rather than any leftover
    regular pirate that was flying nearby when the player reached the lair. */
 static void ar_line(void){
-    char b[24], *d = scat(b, "WAVE "); d = u16s(d, ar_wave); d = scat(d, " BOMB "); d = u16s(d, ar_bombs); d = scat(d, " +"); d = u16s(d, ar_gold); *d = 0;
+    char b[24], *d = scat(b, "W"); d = u16s(d, ar_wave); d = scat(d, " B"); d = u16s(d, ar_bombs); d = scat(d, " +"); d = u32s(d, ar_gold); *d = 0;
     txt_win(1); txt_line(0, 2, b, 20); txt_color(0, 2, 20, 1, TXT_WHITE); txt_win(0);
 }
 static void page_start(void){ fade_out(); DISPLAY_OFF; HIDE_SPRITES; HIDE_WIN; hud_hide(); SCX_REG = 0; SCY_REG = 0; txt_pal_reset(); txt_cls(); }
@@ -374,7 +397,7 @@ static UINT8 ar_intro(void){
     txt_line(2, 8, "B", 16); txt_line(8, 8, "BOMB ALL", 10);
     txt_line(2, 9, "START", 16); txt_line(8, 9, "CASH OUT", 10);
     txt_color(2, 6, 5, 4, TXT_GOLD); txt_color(8, 6, 10, 4, TXT_WHITE);
-    txt_line(2, 11, "EVERY 4TH WAVE", 16); txt_line(2, 12, "IS A BOSS. PAYS!", 16); txt_color(2, 11, 16, 2, TXT_GREY);
+    txt_line(2, 11, "FLAGSHIPS EVERY", 16); txt_line(2, 12, "4 WAVES + 99.", 16); txt_color(2, 11, 16, 2, TXT_GREY);
     d = scat(b, "BEST WAVE "); d = u16s(d, ARENA_BEST); *d = 0;
     txt_line(2, 14, b, 16); txt_color(2, 14, 16, 1, TXT_GOLD);
     txt_line(2, 16, "A: GO   B: BACK", 16); txt_color(2, 16, 16, 1, TXT_GREY);
@@ -389,10 +412,10 @@ static void ar_results(UINT8 wreck, UINT8 cleared){
     char b[24], *d;
     page_start();
     txt_box(0, 0, 20, 18);
-    txt_line(4, 2, wreck ? "SHIP WRECKED!" : "CASHED OUT", 12); txt_color(4, 2, 12, 1, wreck ? TXT_RED : TXT_GOLD);
+    txt_line(4, 2, wreck ? "SHIP WRECKED!" : cleared==99 ? "ARENA CLEAR!" : "CASHED OUT", 12); txt_color(4, 2, 12, 1, wreck ? TXT_RED : TXT_GOLD);
     d = scat(b, "WAVES CLEARED "); d = u16s(d, cleared); *d = 0; txt_line(2, 5, b, 16);
     d = scat(b, "PIRATES SHOT "); d = u16s(d, ar_kills); *d = 0; txt_line(2, 6, b, 16);
-    d = scat(b, "GOLD EARNED "); d = u16s(d, ar_gold); *d = 0; txt_line(2, 8, b, 16); txt_color(2, 8, 16, 1, TXT_GOLD);
+    d = scat(b, "GOLD "); d = u32s(d, ar_gold); *d = 0; txt_line(2, 8, b, 16); txt_color(2, 8, 16, 1, TXT_GOLD);
     if(wreck) txt_line(2, 9, "HALF LOST", 16);
     if(cleared > ARENA_BEST){ txt_line(2, 11, "NEW BEST WAVE!", 14); txt_color(2, 11, 14, 1, TXT_GOLD); }
     else { d = scat(b, "BEST WAVE "); d = u16s(d, ARENA_BEST); *d = 0; txt_line(2, 11, b, 16); }
@@ -420,7 +443,7 @@ void arena_run(void) BANKED {
         if(inv) inv--;
         if((k & J_A) && !cool) shoot();
         if(HIT(J_B) && ar_bombs) ar_bomb();
-        step_bolts(); step_pirates(); step_orbs(); step_pods(); ar_spawn(); s3_dust_step(); ar_arrow();
+        step_bolts(); step_pirates(); step_orbs(); step_pods(); ar_spawn(); if(ar_wave==100){if(!sv.hp)wreck=1;break;} s3_dust_step(); ar_arrow();
         s3_render(frame);
         wait_vbl_done();
         s3_flush(frame);
@@ -449,7 +472,6 @@ void arena_run(void) BANKED {
 #define MOON_OPEN (sv.level >= 10)
 #define KART_OPEN (sv.level >= 5)
 #define EX_N 13
-static UINT8 ex_again;                                           /* 1: the boxes are already drawn, only the words change (no blank frame while it repaints) */
 static void ex_card(UINT8 y, UINT8 on, const char *nm, const char *st, UINT8 c1, const char *info){
     txt_box(1, y, 18, 4);                                  /* (every redraw describes the whole page: txt_soft writes only the differences) */
     txt_line(3, y + 1, on ? S_CURSOR : " ", 1); txt_line(4, y + 1, nm, 9); txt_color(3, y + 1, 12, 1, on ? TXT_GOLD : TXT_WHITE);
@@ -478,9 +500,8 @@ static void ex_one(UINT8 i, UINT8 y, UINT8 on){
             else ex_card(y, on, "KART WORLD", "LOCK", TXT_RED, "NEED LEVEL 5"); break;
     }
 }
-static void ex_draw(UINT8 sel, UINT8 in_space, const char *msg, UINT8 again){
+static void ex_draw(UINT8 sel, UINT8 in_space, const char *msg){
     UINT8 top = sel > 2 ? sel - 2 : 0, k;
-    ex_again = again;
     txt_soft(); txt_box(0, 0, 20, 18);                           /* (a redraw is a diff: only the changed cells are written) */
     txt_line(7, 1, "EXTRAS", 6); txt_color(7, 1, 6, 1, TXT_GOLD);
     for(k = 0; k < 3; k++) ex_one(top + k, 3 + k * 4, top + k == sel);
@@ -493,7 +514,7 @@ UINT8 extras_run(UINT8 in_space) BANKED {
     const char *msg = "";
     unlocks_update();
     for(;;){
-        if(d){ ex_draw(sel, in_space, msg, on); d = 0; if(!on){ txt_pal_reset(); DISPLAY_ON; on = 1; } }
+        if(d){ ex_draw(sel, in_space, msg); d = 0; if(!on){ txt_pal_reset(); DISPLAY_ON; on = 1; } }
         wait_vbl_done(); input_poll();
         f++; if(on){ UINT8 tp = sel > 2 ? sel - 2 : 0; UI_BLINK(3, 4 + (sel - tp) * 4, f); if(!(f & 31)) txt_color(7, 1, 6, 1, (f & 32) ? TXT_WHITE : TXT_GOLD); }
         if(HIT(J_B) || HIT(J_START)) return 0;
@@ -567,9 +588,9 @@ int space3d_run(UINT8 keep) BANKED {
         if(cool) cool--;
         if(inv) inv--;
         /* During the required Technobeast fight, A ALWAYS fires.
-           Nearby planet/port boxes must not silently block the gun. */
+           Else B+A is the combat override near arrival zones. */
         if((k & J_A) && !cool &&
-           (story_boss_state == 1 || (!story_boss_state && near_pl == 255 && near_st == 255))) shoot();
+           (story_boss_state == 1 || (!story_boss_state && ((k & J_B) || (near_pl == STAR_NONE && near_st == STAR_NONE))))) shoot();
         step_bolts(); step_pirates(); step_orbs(); step_pods(); step_spawn(); s3_dust_step();
         if(story_boss_state == 1) s3_boss_arrow();
         s3_render(frame);
@@ -581,9 +602,10 @@ int space3d_run(UINT8 keep) BANKED {
         if(UPG(UP_SHIELD) && !inv && sv.mp < hud_mpmax(sv.level)){ if(++regen >= 60 - 8 * UPG(UP_SHIELD)){ regen = 0; sv.mp++; } }
         if(!sv.hp){ s3_wrecked(); break; }
         if(story_boss_finish()){ out = SP_END; break; }
-        if(HIT(J_A) && !story_boss_state){
-            if(near_pl != 255){ s3_land(near_pl); break; }
-            if(near_st != 255 && !dock_lock){
+        if(HIT(J_A) && !story_boss_state && !(keys & J_B)){
+            if((near_pl != STAR_NONE || near_st != STAR_NONE) && vel > 12){ say3("SLOW DOWN: HOLD B"); continue; }
+            if(near_pl != STAR_NONE){ s3_land(near_pl); break; }
+            if(near_st != STAR_NONE && !dock_lock){
                 if(elite_dock(near_st)){ out = SP_FLIP; break; }
                 inv = 60; dock_lock = 50; vel = 0;
                 /* Recreate the cockpit graphics after station services or

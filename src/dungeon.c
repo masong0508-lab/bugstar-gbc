@@ -42,7 +42,8 @@ UINT8  hell, pit;
 static UINT8  pit_wave, pit_tier;                          /* the city pit: one big room, waves of monsters */
 static const UINT8 qbrood[12] = { K_CRAWLER, K_GOLEM, K_MOTH, K_SPORE, K_SHADE, K_STINGER, K_CRAB, K_REAPER, K_MOTH, K_REAPER, K_SPORE, K_STINGER };   /* what each kind of queen calls */
 UINT8  evt, lab;                                         /* this floor's event (spell.h); lab: this floor is a maze */
-static UINT8  stop;                                             /* hit-stop: frames the action holds still after a good bite */
+static UINT8  stop;
+static UINT8 boss_clue_seen; /* per-floor; no added SRAM field */                                             /* hit-stop: frames the action holds still after a good bite */
 UINT16 bx, by, rng; static UINT16 cam_x, cam_y;
 UINT8 dn_x = 255, dn_y;   /* the way down (metatile), for the STAIRS HINT in the HUD; 255 = none on this floor */
 static UINT8  left_mt, top_mt;
@@ -211,8 +212,6 @@ static UINT8 bite_power(void){ return 30; }
 static UINT8 bite_power(void){ return CLAMP8(tr_bite((UINT16)2 + sv.level + (sv.friends > 6 ? 6 : sv.friends) + UPG(SK_MIGHT) + 2 * UPG(UP_FANG) + (TRICK(2) ? 2 : 0) + loot_bite())); }
 #endif
 static void mon_spawn(UINT8 kind, UINT16 x, UINT16 y, UINT8 hp, UINT8 st, UINT16 px, UINT16 py);
-static UINT8 gmul(void){ return evt == 2 ? 3 : evt == 5 ? 2 : 1; }
-static void kill_pay(Mon *m){ UINT8 f = DG_BASE_FAMILY(m->kind); UINT16 lg = LUCKY(3 + f * 2 + depth + (m->kind >= K_CRAWLER ? 2 : 0)) * gmul(); UINT8 lx = 3 + f + depth + (m->kind >= K_CRAWLER ? 2 : 0); kill_perks(&lg, &lx); sv.gold += lg + loot_clover(lg); gain_xp(lx + loot_xp(lx)); EX_KILLS++; loot_kill(f, depth); bst_kill(m->kind, kind, depth); }
 static void spell_hit(Mon *m, UINT8 p){                            /* a spell hurts a monster (it never finishes the queen) */
     if(m->kind == K_QUEEN && p >= m->hp) p = m->hp - 1;
     if(p > m->hp) p = (UINT8)m->hp;
@@ -236,9 +235,11 @@ static void cast(void){
 }
 static void do_bite(void){
     UINT8 i; INT16 hx = (INT16)bx + (face == 0 ? 16 : face == 1 ? -16 : 0), hy = (INT16)by - 6 + (face == 2 ? -16 : face == 3 ? 12 : 0);
-    for(i = 0; i < NMON; i++){
+    UINT16 active=0, bit=1; /* a bite only strikes monsters alive when it began */
+    for(i=0;i<NMON;i++,bit<<=1) if(mon[i].alive) active|=bit;
+    for(i=0,bit=1;i<NMON;i++,bit<<=1){
         Mon *m = &mon[i]; INT16 dx, dy; UINT8 reach;
-        if(!m->alive) continue;
+        if(!(active&bit) || !m->alive) continue;
         reach = m->kind == K_QUEEN ? 22 : 14;
         dx = (INT16)m->x - hx; dy = (INT16)m->y - 6 - hy; if(dx < 0) dx = -dx; if(dy < 0) dy = -dy;
         if(dx > reach || dy > reach) continue;
@@ -248,14 +249,25 @@ static void do_bite(void){
             m->alive = 0; sfx(m->kind == K_QUEEN ? SFX_FIRE : SFX_DIE); shake(m->kind == K_QUEEN ? 40 : 5); stop = 6;
             fx_add(m->x - 8, m->y - 10, 255, m->kind == K_QUEEN ? 0 : m->kind);
             if(m->kind == K_QUEEN){ fx_add(m->x - 12, m->y - 10, 255, 0); fx_add(m->x + 4, m->y - 11, 255, 3); fx_add(m->x - 4, m->y + 2, 255, 2); }   /* she goes up big */
-            if((m->kind == K_SLIME || m->kind == K_SPORE) && m->st != 9){ UINT8 h = 2 + depth; mon_spawn(m->kind, m->x - 10, m->y, h, 9, m->x, m->y); mon_spawn(m->kind, m->x + 10, m->y, h, 9, m->x, m->y); }   /* and slimes split */
             if(m->kind == K_QUEEN){ sv.gold += LUCKY(200 + sv.zone * 100); gain_xp(40 + sv.zone * 20); bst_kill(K_QUEEN, kind, depth); }
-            else { kill_pay(m); }
+            else {
+                kill_pay(m); /* pay for the defeated parent before its slot can be reused */
+                if((m->kind == K_SLIME || m->kind == K_SPORE) && m->st != 9){
+                    UINT8 sk=m->kind,h=2+depth; UINT16 sx=m->x,sy=m->y;
+                    mon_spawn(sk,sx-10,sy,h,9,sx,sy);
+                    mon_spawn(sk,sx+10,sy,h,9,sx,sy);
+                }
+            }
         }
     }
     { UINT8 tx = (UINT8)((UINT16)hx >> 4), ty = (UINT8)((UINT16)(hy + 6) >> 4);    /* biting a chest or a cage opens it */
       if(tx < DW && ty < DW){
           if(DM(tx, ty) == D_CHEST){ UINT16 g = 20 + depth * 10 + rndn(20); char b[32], *d; set_mt(tx, ty, D_OPEN); g = LUCKY(g); sv.gold += g + loot_clover(g); sfx(SFX_COIN);
+              /* Opening a real Queen-floor chest reveals the King's records;
+                 the original treasure still rolls normally. */
+              if(depth == floors && !hell && !pit && !boss_clue_seen && !world_freed(sv.star)){
+                  boss_clue_seen = 1; boss_evidence(sv.cores);
+              }
               { char lb[40]; lb[0] = 0; if(loot_chest(depth, lb)){ dlg_say(0, lb); } else
               if(rndn(3) == 0 && sv.potions < 9){ sv.potions++; dlg_say(0, "GOLD AND A POTION! (B+SELECT DRINKS IT)"); }
               else { d = scat(b, "THE CHEST HOLDS "); d = u16s(d, g); scat(d, " GOLD"); dlg_say(0, b); } } }
@@ -364,14 +376,13 @@ static void pets_fight(void){                                      /* your frien
     for(i = 0; i < lbn; i++) if(!((UINT8)(step + i * 3) & 31)) chip(lbx[i], lby[i], CLAMP8(1 + sv.level / 12));
 }
 static UINT8 pit_tick(void){                                        /* the next wave when the last one is down; DG_WIN-worthy after the last */
-    UINT8 i, n = 0;
-    for(i = 0; i < NMON; i++) if(mon[i].alive) n++;
-    if(n) return 0;
+    UINT8 i, n;
+    for(i = 0; i < NMON; i++) if(mon[i].alive) return 0;
     if(pit_wave >= 10) return 1;
     pit_wave++;
     n = 2 + pit_wave / 2; if(n > 8) n = 8;
     for(i = 0; i < n; i++){
-        UINT8 kinds = pit_wave >= 7 ? K_QUEEN : pit_wave >= 3 ? K_SHADE : 4, k = rndn(kinds), x = (i & 1) ? 22 : 9, y = 11 + (i >> 1) * 2;
+        UINT8 k = dg_pit_kind(pit_wave, i, rndn(12)), x = (i & 1) ? 22 : 9, y = 11 + (i >> 1) * 2;
         UINT16 hp = ((k & 3) == K_BEETLE ? 8 : (k & 3) == K_WASP ? 3 : (k & 3) == K_SLIME ? 5 : 4) + pit_wave + pit_tier + sv.level / 2 + (k >= K_CRAWLER ? 4 : 0);
         mon_spawn(k, ((UINT16)x << 4) + 8, ((UINT16)y << 4) + 12, hp > 250 ? 250 : (UINT8)hp, 0, ((UINT16)16 << 4) + 8, ((UINT16)16 << 4));
     }
@@ -381,7 +392,7 @@ static UINT8 pit_tick(void){                                        /* the next 
 static int play_floor(void){                                       /* returns DG_* when this floor is left */
     UINT8 k, ox, oy, was_on = 1;
     { UINT8 i; for(i = 0; i < NFX; i++) fxs[i].t = 0; }
-    fade_out(); DISPLAY_OFF; dg_make_floor(); enter_gfx(); hud_init(); music(depth == floors || pit ? MUS_BOSS : MUS_DUNGEON_K(kind)); bugspr_load(&sv.look); SHOW_BKG; SHOW_SPRITES;
+    boss_clue_seen = 0; fade_out(); DISPLAY_OFF; dg_make_floor(); enter_gfx(); hud_init(); music(depth == floors || pit ? MUS_BOSS : MUS_DUNGEON_K(kind)); bugspr_load(&sv.look); SHOW_BKG; SHOW_SPRITES;
     show_bug(); fade_in();
     if(depth == floors && !pit) banner(BN_QUEEN);
     if(depth > sv.deepest) sv.deepest = depth;
@@ -398,7 +409,7 @@ static int play_floor(void){                                       /* returns DG
           if(vx > 0) face = 0; else if(vx < 0) face = 1; else if(vy < 0) face = 2; else if(vy > 0) face = 3;
           for(n = 0; n < sp; n++){ if(vx && !blocked(bx + vx, by, 5)) bx += vx; if(vy && !blocked(bx, by + vy, 5)) by += vy; }
           if((vx || vy) && !(step & 7)) frame ^= 1; }
-        if(HIT(J_A) && !atk){ atk = 12; sfx(SFX_BITE); do_bite(); }
+        if(HIT(J_A) && !(k & J_SELECT) && !atk){ atk = 12; sfx(SFX_BITE); do_bite(); }
         if(atk) atk--;
         if(inv) inv--;
         if(!(step & 127) && sv.mp < hud_mpmax(sv.level)) sv.mp++;
@@ -407,9 +418,9 @@ static int play_floor(void){                                       /* returns DG
         if(pit && pit_tick()) return DG_WIN;
         camera(); scroll_fill();
         ox = (UINT8)(bx >> 4); oy = (UINT8)((by - 2) >> 4);
-        if(DM(ox, oy) == D_POTION){ set_mt(ox, oy, (rnd8() & 1) ? D_FLOOR : D_FLOOR2); if(sv.potions < 9){ sv.potions++; sfx(SFX_PICK); dlg_say(0, "A HEALTH POTION! B+SELECT DRINKS IT."); } }
+        if(sv.potions < 9 && DM(ox, oy) == D_POTION){ set_mt(ox, oy, (rnd8() & 1) ? D_FLOOR : D_FLOOR2); sv.potions++; sfx(SFX_PICK); dlg_say(0, "A HEALTH POTION! B+SELECT DRINKS IT."); }
         if(DM(ox, oy) == D_DOWN){ if(!was_on){ sfx(SFX_STAIRS); return DG_DOWN; } } else if(DM(ox, oy) == D_UP){ if(!was_on){ sfx(SFX_STAIRS); return DG_EXIT; } } else was_on = 0;
-        if(HIT(J_SELECT) && (k & J_A)){ EX_SPELL = (EX_SPELL & 0x80) | spell_next(EX_SPELL & 15); { char b[24]; b[0] = 0; spell_label(EX_SPELL & 15, b); dlg_say(0, b); } }
+        if((HIT(J_SELECT) && (k & J_A)) || (HIT(J_A) && (k & J_SELECT))){ EX_SPELL = (EX_SPELL & 0x80) | spell_next(EX_SPELL & 15); { char b[24]; b[0] = 0; spell_label(EX_SPELL & 15, b); dlg_say(0, b); } }
         else if(HIT(J_SELECT) && (k & J_DOWN)){ char lb[28]; loot_eat(lb); dlg_say(0, lb); }
         else if(HIT(J_SELECT) && !(k & J_B)){ cast(); if(portal_go) return DG_EXIT; }
         else if(HIT(J_SELECT)){ char lb[28]; lb[0] = 0; loot_quaff(lb); dlg_say(0, lb); }
