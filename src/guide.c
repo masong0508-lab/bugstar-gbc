@@ -37,7 +37,7 @@ void guide_run(void) BANKED {
     /* From a flying ship, open right on the HUD meanings rather than
      * making players page through thirteen unrelated dungeon tutorials.
      * The title-screen guide still begins at THE BASICS. */
-    UINT8 p = sys_space ? 13 : 0, t = 0, k, was = LCDC_REG & LCDCF_OBJ16, crawl, cx = 0;
+    UINT8 p = sys_space ? GUIDE_INSTRUMENTS : 0, t = 0, k, was = LCDC_REG & LCDCF_OBJ16, crawl, cx = 0;
     crawl = (((frames32() * 2654435761UL) >> 12) % 1000UL) == 0;       /* a little bug trots along the bottom, 1 time in 1000 */
     VBK_REG = 0;
     for(k = 0; k < 40; k++) move_sprite(k, 0, 0);
