@@ -5,6 +5,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Validate clear handheld instrument explanations and guide memory
+        run: python3 tests/guide_page_test.py
       - name: Audit kart WRAM scratch and fixed interrupt buffer separation
         run: python3 tools/check_kart_wram.py
       - name: Test kart shield lifetime, collision protection and item timers
