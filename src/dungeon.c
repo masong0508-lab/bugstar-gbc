@@ -43,7 +43,7 @@ static UINT8  pit_wave, pit_tier;                          /* the city pit: one 
 static const UINT8 qbrood[12] = { K_CRAWLER, K_GOLEM, K_MOTH, K_SPORE, K_SHADE, K_STINGER, K_CRAB, K_REAPER, K_MOTH, K_REAPER, K_SPORE, K_STINGER };   /* what each kind of queen calls */
 UINT8  evt, lab;                                         /* this floor's event (spell.h); lab: this floor is a maze */
 static UINT8  stop;
-static UINT8 boss_clue_seen; /* per-floor; no added SRAM field */                                             /* hit-stop: frames the action holds still after a good bite */
+UINT8 boss_clue_seen; /* per-floor; cached for this expedition, no added SRAM field */
 UINT16 bx, by, rng; static UINT16 cam_x, cam_y;
 UINT8 dn_x = 255, dn_y;   /* the way down (metatile), for the STAIRS HINT in the HUD; 255 = none on this floor */
 static UINT8  left_mt, top_mt;
@@ -392,16 +392,13 @@ static UINT8 pit_tick(void){                                        /* the next 
 static int play_floor(void){                                       /* returns DG_* when this floor is left */
     UINT8 k, ox, oy, was_on = 1;
     { UINT8 i; for(i = 0; i < NFX; i++) fxs[i].t = 0; }
-    boss_clue_seen = 0; fade_out(); DISPLAY_OFF; dg_make_floor(); enter_gfx(); hud_init(); music(depth == floors || pit ? MUS_BOSS : MUS_DUNGEON_K(kind)); bugspr_load(&sv.look); SHOW_BKG; SHOW_SPRITES;
+    fade_out(); DISPLAY_OFF; dg_make_floor(); enter_gfx(); hud_init(); music(depth == floors || pit ? MUS_BOSS : MUS_DUNGEON_K(kind)); bugspr_load(&sv.look); SHOW_BKG; SHOW_SPRITES;
     show_bug(); fade_in();
-    if(depth == floors && !pit) banner(BN_QUEEN);
     if(depth > sv.deepest) sv.deepest = depth;
 #ifdef TEST_BOSS
     { Room *r = &rooms[nrooms - 1]; bx = ((UINT16)(r->x + r->w / 2) << 4) + 8; by = ((UINT16)(r->y + r->h - 1) << 4) + 12; }
 #endif
-    if(!pit){ char b[48], *d = scat(b, "FLOOR B"); d = u16s(d, depth); d = scat(d, " OF "); d = u16s(d, floors);
-      if(depth == floors) scat(d, ". SOMETHING BIG IS BREATHING DOWN HERE."); dlg_say(0, b); }
-    if(!pit) floor_intro(evt);
+    dg_floor_intro();
     pet_reset(bx, by); lb_reset();
     for(;;){
         input_poll(); k = keys; step++;
@@ -419,7 +416,7 @@ static int play_floor(void){                                       /* returns DG
         camera(); scroll_fill();
         ox = (UINT8)(bx >> 4); oy = (UINT8)((by - 2) >> 4);
         if(sv.potions < 9 && DM(ox, oy) == D_POTION){ set_mt(ox, oy, (rnd8() & 1) ? D_FLOOR : D_FLOOR2); sv.potions++; sfx(SFX_PICK); dlg_say(0, "A HEALTH POTION! B+SELECT DRINKS IT."); }
-        if(DM(ox, oy) == D_DOWN){ if(!was_on){ sfx(SFX_STAIRS); return DG_DOWN; } } else if(DM(ox, oy) == D_UP){ if(!was_on){ sfx(SFX_STAIRS); return DG_EXIT; } } else was_on = 0;
+        { UINT8 r = dg_stair_step(DM(ox, oy), &was_on); if(r){ sfx(SFX_STAIRS); return r; } }
         if((HIT(J_SELECT) && (k & J_A)) || (HIT(J_A) && (k & J_SELECT))){ EX_SPELL = (EX_SPELL & 0x80) | spell_next(EX_SPELL & 15); { char b[24]; b[0] = 0; spell_label(EX_SPELL & 15, b); dlg_say(0, b); } }
         else if(HIT(J_SELECT) && (k & J_DOWN)){ char lb[28]; loot_eat(lb); dlg_say(0, lb); }
         else if(HIT(J_SELECT) && !(k & J_B)){ cast(); if(portal_go) return DG_EXIT; }
@@ -447,6 +444,7 @@ static int play_floor(void){                                       /* returns DG
 }
 int dungeon_run(void) BANKED {
     int r;
+    dg_trip_reset();
     kind = world_kind(world_seed(sv.star));
     floors = 3 + (sv.zone > 3 ? 3 : sv.zone);
     depth = 1; inv = 0; atk = 0; face = 3; portal_go = 0;
@@ -462,9 +460,10 @@ int dungeon_run(void) BANKED {
 #endif
     for(;;){
         r = play_floor();
-        if(r == DG_DOWN){ depth++; continue; }
+        if(dg_travel((UINT8)r)) continue;
         break;
     }
+    dg_trip_reset();
     { UINT8 i; for(i = 0; i < 40; i++) move_sprite(i, 0, 0); }
     if(r == DG_FAINT){ if(opt.diff && opt.faint && !shop_clover()) sv.gold -= sv.gold / 4; sv.hp = hud_hpmax(sv.level) / 2; if(!sv.hp) sv.hp = 1; dlg_say("BOLT", "YOU FAINTED. I DRAGGED YOU BACK TO THE SHIP. SOME GOLD FELL OUT."); }
     else if(r == DG_WIN) dungeon_won(kind);

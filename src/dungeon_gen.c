@@ -9,6 +9,97 @@
 #include "lab.h"
 #include "wild.h"
 #include "dungeon_int.h"
+#include "dungeon.h"
+#include "dialog.h"
+#include "text.h"
+#include "fx.h"
+#include "menus.h"
+
+/* Campaign floors are regenerated from their seed, then restored without
+   touching SRAM. Fleet drawing owns bank 3 D000..D23F; the six records below
+   occupy D400..DDD7. Never copy between two switchable WRAM pointers: pack
+   bank-1 cells into a byte before selecting bank 3, and reverse on restore. */
+#define DG_MEMORY_FLOORS 6
+typedef struct {
+    UINT8 tiles[256];
+    Mon actors[NMON];
+    UINT16 roll;
+    UINT8 clue_seen, visited;
+} DgFloorMemory;
+#define DG_MEMORY WRAM_AT(WRAM_DG_CACHE, DgFloorMemory)
+typedef char dg_record_size[(sizeof(DgFloorMemory) == 420) ? 1 : -1];
+typedef char dg_cache_bound[(WRAM_DG_CACHE >= 0xD240 && WRAM_DG_CACHE + sizeof(DgFloorMemory) * DG_MEMORY_FLOORS <= 0xE000) ? 1 : -1];
+UINT8 dg_revisit;
+static UINT8 dg_arrive;                                      /* 1: climbed from below, arrive on DOWN */
+static UINT8 memory_ok(void){ return !hell && !pit && depth && depth <= floors && floors <= DG_MEMORY_FLOORS; }
+
+void dg_trip_reset(void) BANKED {
+    dg_arrive = dg_revisit = boss_clue_seen = 0;
+    wram_bank(WB_DG_CACHE); memset(DG_MEMORY, 0, sizeof(DgFloorMemory) * DG_MEMORY_FLOORS); wram_bank(1);
+}
+void dg_floor_left(void) BANKED {
+    DgFloorMemory *m; UINT16 i; UINT8 j, bits, t;
+    wram_bank(1); if(!memory_ok()) return;
+    wram_bank(WB_DG_CACHE); m = &DG_MEMORY[depth - 1]; wram_bank(1);
+    for(i = 0; i < 256; i++){
+        bits = 0;
+        for(j = 0; j < 4; j++){
+            t = dmap[(i << 2) + j];
+            t = (t == D_OPEN || t == D_FREED) ? 1 : t == D_FLOOR ? 2 : t == D_FLOOR2 ? 3 : 0;
+            bits |= t << (j << 1);
+        }
+        wram_bank(WB_DG_CACHE); m->tiles[i] = bits; wram_bank(1);
+    }
+    wram_bank(WB_DG_CACHE);
+    memcpy(m->actors, mon, sizeof mon); m->roll = rng; m->clue_seen = boss_clue_seen; m->visited = 1;
+    wram_bank(1);
+}
+static void floor_restore(void){
+    DgFloorMemory *m; UINT16 i, cell; UINT8 j, bits, old, t;
+    wram_bank(1); if(!memory_ok()) return;
+    wram_bank(WB_DG_CACHE); m = &DG_MEMORY[depth - 1]; dg_revisit = m->visited;
+    if(dg_revisit){ memcpy(mon, m->actors, sizeof mon); rng = m->roll; boss_clue_seen = m->clue_seen; }
+    wram_bank(1);
+    if(dg_revisit) for(i = 0; i < 256; i++){
+        wram_bank(WB_DG_CACHE); bits = m->tiles[i]; wram_bank(1);
+        for(j = 0; j < 4; j++, bits >>= 2){
+            cell = (i << 2) + j; old = dmap[cell]; t = bits & 3;
+            if(t == 1){ if(old == D_CHEST) dmap[cell] = D_OPEN; else if(old == D_CAGE) dmap[cell] = D_FREED; }
+            else if(old == D_POTION && t >= 2) dmap[cell] = t == 2 ? D_FLOOR : D_FLOOR2;
+        }
+    }
+    if(dg_arrive && dn_x != 255){ bx = ((UINT16)dn_x << 4) + 8; by = ((UINT16)dn_y << 4) + 12; }
+}
+UINT8 dg_travel(UINT8 result) BANKED {
+    wram_bank(1);
+    if(!memory_ok() || (result != DG_DOWN && result != DG_UP)) return 0;
+    if((result == DG_DOWN && depth >= floors) || (result == DG_UP && depth <= 1)) return 0;
+    dg_floor_left();
+    if(result == DG_UP){ depth--; dg_arrive = 1; } else { depth++; dg_arrive = 0; }
+    return 1;
+}
+UINT8 dg_stair_step(UINT8 tile, UINT8 *was_on) BANKED {
+    if(tile != D_DOWN && tile != D_UP){ *was_on = 0; return 0; }
+    if(*was_on) return 0;
+    if(tile == D_DOWN) return DG_DOWN;
+    return !hell && !pit && depth > 1 ? DG_UP : DG_EXIT;
+}
+void dg_floor_intro(void) BANKED {
+    char *b, *d;
+    if(pit) return;
+    wram_bank(1); b = WRAM_AT(WRAM_TXT, char);
+    if(depth == floors && mon[NMON - 1].alive) banner(BN_QUEEN);
+    d = scat(b, "FLOOR B"); d = u16s(d, depth); d = scat(d, " OF "); d = u16s(d, floors);
+    if(depth == floors){
+        if(mon[NMON - 1].alive) scat(d, ". SOMETHING BIG IS BREATHING DOWN HERE.");
+        else {
+            Room *r = &rooms[nrooms - 1]; d = scat(d, ". THE QUEEN IS DOWN. ");
+            scat(d, DM(r->x + r->w / 2, r->y + 1) == D_FREED ? "YOUR FRIEND IS FREE." : "BITE THE CAGE TO FREE YOUR FRIEND.");
+        }
+    }
+    dlg_say(0, b);
+    if(!dg_revisit) floor_intro(evt);
+}
 
 static UINT8 rnd8(void){ rng ^= rng << 7; rng ^= rng >> 9; rng ^= rng << 8; return (UINT8)rng; }
 static UINT8 rndn(UINT8 n){ return n ? (UINT8)(((UINT16)rnd8() * n) >> 8) : 0; }
@@ -16,6 +107,7 @@ static UINT8 rndn(UINT8 n){ return n ? (UINT8)(((UINT16)rnd8() * n) >> 8) : 0; }
 static void carve(UINT8 x, UINT8 y){ if(x > 0 && y > 0 && x < DW - 1 && y < DW - 1 && (DM(x, y) == D_WALL)) DM(x, y) = (rnd8() & 3) ? D_FLOOR : D_FLOOR2; }
 void dg_make_floor(void) BANKED {
     UINT8 i, t, x, y, a, b, qx=255, qy=255;
+    dg_revisit = boss_clue_seen = 0;
     rng = (UINT16)world_seed(sv.star) ^ ((UINT16)depth * 0x3C1Bu) ^ ((UINT16)sv.zone << 11) ^ 0x2B7Du; if(!rng) rng = 1;
     memset(dmap, D_WALL, DW * DW);
     nrooms = 0;
@@ -110,5 +202,6 @@ void dg_make_floor(void) BANKED {
         memset(m, 0, sizeof *m); m->kind = K_QUEEN; m->alive = 1; m->x = ((UINT16)qx << 4) + 8; m->y = ((UINT16)qy << 4) + 8;
         m->hp = sv.zone >= 8 ? 250 : 40 + sv.zone * 25;
     }
+    floor_restore();
 }
 

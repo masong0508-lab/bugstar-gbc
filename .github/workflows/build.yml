@@ -29,6 +29,8 @@ jobs:
         run: python3 tools/check_monsters.py
       - name: Check actual dungeon generation, unique spawns and queen safety
         run: python3 tools/check_dungeon_spawn_runtime.py
+      - name: Verify remembered dungeon floors, independent rewards and bank-safe return stairs
+        run: python3 tools/check_dungeon_memory.py
       - name: Test real GBC quest code for 256-world softlocks and story spoilers
         run: python3 tools/check_quests.py
       - name: Validate GBC memory continuity and paced 20-column ending
@@ -53,6 +55,8 @@ jobs:
           curl --fail --show-error --silent --location --retry 3 https://github.com/gbdk-2020/gbdk-2020/releases/download/4.5.0/gbdk-linux64.tar.gz | tar xz -C /opt
       - name: Build
         run: make -j2 GBDK_HOME=/opt/gbdk
+      - name: Build isolated dungeon test entry with the retail gameplay objects
+        run: make dungeon-test-rom GBDK_HOME=/opt/gbdk
       - name: Build dedicated two-console link-cable diagnostic ROM
         run: make link-rom GBDK_HOME=/opt/gbdk
       - name: Validate diagnostic ROM header
@@ -84,6 +88,17 @@ jobs:
             sleep 4
           done
           /tmp/gbc-link-pyboy/bin/python tools/link_pair_smoke.py link.gbc smoke/link
+      - name: Verify return travel, rewards and expedition resets in a real GBC emulator
+        timeout-minutes: 6
+        run: /tmp/gbc-link-pyboy/bin/python tools/check_dungeon_memory_emulator.py test_dungeon.gbc smoke/dungeon
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gbc-dungeon-emulator-evidence
+          path: |
+            smoke/dungeon/*.png
+            smoke/dungeon/emulator-results.json
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         if: always()
         with:

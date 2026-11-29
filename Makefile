@@ -46,6 +46,14 @@ link-test:
 	gcc -std=c99 -O1 -Wall -Wextra -Werror -fsanitize=undefined \
 	  tests/link_proto_test.c src/link_proto.c -o build/link_proto_test
 	./build/link_proto_test
+# Real dungeon regression entry: reuse every retail object except main.o.
+# Keep its ROM/symbols separate; only bugstar.gbc is the retail artifact.
+dungeon-test-rom: $(OUT)
+	@mkdir -p build_dungeon_test
+	$(LCC) $(FLAGS) -DTEST_DUNGEON -DTEST_LVL=12 -c -o build_dungeon_test/main.o src/main.c
+	$(LCC) $(FLAGS) -Wl-m -Wl-j -o test_dungeon.gbc $(foreach obj,$(OBJS),$(if $(filter $(BUILD)/main.o,$(obj)),build_dungeon_test/main.o,$(obj)))
+	python3 tools/check_banks.py test_dungeon.map
+	python3 tools/check_rom_header.py test_dungeon.gbc
 # Diagnostic ROM links only the tiny cable path + font, NEVER the campaign.
 # The full source wildcard previously pushed bank 0 over its 16-KiB ceiling.
 # Keep it test-only, separate objects and zero default ROM/WRAM overhead.
@@ -59,4 +67,4 @@ link-rom:
 	# object files. Standalone link test must omit those undefined symbols.
 	$(LCC) $(filter-out -Wl-g_%,$(FLAGS)) -Wl-m -o link.gbc build_link/link_diag.o build_link/link_proto.o build_link/link_cable.o build_link/font.o
 	python3 tools/check_banks.py link.map
-.PHONY: all clean art bug font test link-test link-rom
+.PHONY: all clean art bug font test link-test link-rom dungeon-test-rom

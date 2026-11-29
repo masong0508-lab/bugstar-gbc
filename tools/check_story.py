@@ -134,8 +134,10 @@ assert all("THE DAWN" not in s for s in ledger), (
 assert "boss_evidence(sv.cores);" in dungeon, (
     "the queen's case file must play from a real gameplay chest pickup"
 )
-assert "boss_clue_seen = 1" in dungeon and "boss_clue_seen = 0" in dungeon, (
-    "Queen-floor evidence must trigger once each visit, not per ordinary chest"
+assert "boss_clue_seen = 1" in dungeon and "boss_clue_seen = 0" in dg_gen and (
+    "m->clue_seen = boss_clue_seen" in dg_gen and "boss_clue_seen = m->clue_seen" in dg_gen
+), (
+    "Queen-floor evidence must trigger once per expedition and survive a return visit"
 )
 assert "depth == floors && !hell && !pit && !boss_clue_seen && !world_freed(sv.star)" in dungeon, (
     "evidence should belong to fresh story bosses, not endless-mode chests"

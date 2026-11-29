@@ -18,6 +18,7 @@
 #define by dg_by
 #define dn_x dg_dn_x
 #define dn_y dg_dn_y
+#define boss_clue_seen dg_clue_seen
 #define DW        32               /* the floor is DW x DW metatiles */
 #define NROOM     8
 #define NMON      10
@@ -46,4 +47,10 @@ extern Room dg_rooms[NROOM]; extern UINT8 dg_nrooms; extern Mon dg_mon[NMON];
 extern UINT8 dg_depth, dg_floors, dg_kind, dg_hell, dg_pit, dg_evt, dg_lab, dg_dn_x, dg_dn_y;
 extern UINT16 dg_bx, dg_by, dg_rng;
 void dg_make_floor(void) BANKED;                              /* dungeon_gen.c (bank 37): grow this floor from the seed */
+extern UINT8 dg_revisit, dg_clue_seen;
+void dg_trip_reset(void) BANKED;                              /* six campaign floors, remembered only during this expedition */
+void dg_floor_left(void) BANKED;                              /* capture objects, complete actors, RNG and evidence state */
+UINT8 dg_travel(UINT8 result) BANKED;                         /* valid campaign UP/DOWN: capture, change depth, select arrival */
+UINT8 dg_stair_step(UINT8 tile, UINT8 *was_on) BANKED;         /* do not retrigger the arrival stair until the player leaves it */
+void dg_floor_intro(void) BANKED;                             /* current queen/cage guidance, first-visit event rewards */
 #endif

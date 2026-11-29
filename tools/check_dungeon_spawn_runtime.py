@@ -22,23 +22,36 @@ typedef int8_t INT8;
 #define DW 32
 #define NROOM 8
 #define NMON 10
+#define WRAM_DMAP 0xD820
+#define WRAM_TXT 0xDE20
+#define WRAM_DG_CACHE 0xD400
+#define WB_DG_CACHE 3
 enum { D_FLOOR,D_FLOOR2,D_WALL,D_FACE,D_DOWN,D_UP,D_CHEST,D_OPEN,D_CAGE,D_FREED,D_POTION,DG_NMT };
 enum { K_SPIDER,K_BEETLE,K_WASP,K_SLIME,K_CRAWLER,K_GOLEM,K_MOTH,K_SPORE,K_SHADE,K_STINGER,K_CRAB,K_REAPER,K_QUEEN };
+enum { DG_EXIT=1,DG_DOWN,DG_FAINT,DG_WIN,DG_TITLE,DG_UP };
+#define BN_QUEEN 1
 typedef struct { UINT16 x,y; UINT8 kind,hp,cool,flash,frame,alive; INT8 kx,ky; UINT8 st,t; INT8 lx,ly; } Mon;
 typedef struct { UINT8 x,y,w,h; } Room;
 static Room rooms[NROOM];
 static Mon mon[NMON];
-static UINT8 nrooms,depth,floors,kind,hell,pit,evt,lab,dn_x,dn_y;
+static UINT8 nrooms,depth,floors,kind,hell,pit,evt,lab,dn_x,dn_y,boss_clue_seen;
 static UINT16 bx,by,rng,seed;
-static UINT8 dmap[DW*DW],scratch[1024];
+static UINT8 banks[8][4096],bank=1;
+#define wram_bank(n) (bank=(n))
+#define WRAM_AT(base,type) ((type *)(banks[bank]+((base)-0xD000)))
+#define dmap WRAM_AT(WRAM_DMAP,UINT8)
 static struct {UINT8 star,zone;} sv;
 #define DM(x,y) dmap[((y)&31)*DW+((x)&31)]
-#define WRAM_AT(base,type) ((type *)scratch)
 static UINT16 world_seed(UINT8 star){ return seed ^ ((UINT16)star*257u); }
 static UINT8 ev_roll(UINT8 dep){return 1+(dep+seed)%6;}
 static UINT8 world_freed(UINT8 star){return star&1;}
 static UINT8 hell_hp(UINT8 hp){return hp;}
 static UINT8 bst_hp(UINT8 hp,UINT8 k,UINT8 world){(void)k;(void)world;return hp;}
+static void banner(UINT8 n){(void)n;}
+static void dlg_say(const char *a,const char *b){(void)a;(void)b;}
+static void floor_intro(UINT8 n){(void)n;}
+static char *scat(char *b,const char *s){strcpy(b,s);return b+strlen(s);}
+static char *u16s(char *b,UINT16 n){sprintf(b,"%u",n);return b+strlen(b);}
 #define CHECK(x) do{if(!(x)){fprintf(stderr,"seed %u floor %u: line %d %s\n",seed,depth,__LINE__,#x);return 1;}}while(0)
 """
 tests=r"""
@@ -72,9 +85,9 @@ int main(void){
                 CHECK(mon[NMON-1].alive && mon[NMON-1].kind==K_QUEEN && dn_x==255);
             }
             if((a&255)==0){
-                UINT8 map_copy[sizeof dmap];Mon mon_copy[NMON];
-                memcpy(map_copy,dmap,sizeof dmap);memcpy(mon_copy,mon,sizeof mon);
-                dg_make_floor();CHECK(!memcmp(map_copy,dmap,sizeof dmap)&&!memcmp(mon_copy,mon,sizeof mon));
+                UINT8 map_copy[DW*DW];Mon mon_copy[NMON];
+                memcpy(map_copy,dmap,sizeof map_copy);memcpy(mon_copy,mon,sizeof mon);
+                dg_make_floor();CHECK(!memcmp(map_copy,dmap,sizeof map_copy)&&!memcmp(mon_copy,mon,sizeof mon));
             }
         }
     }

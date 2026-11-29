@@ -45,12 +45,14 @@ static unsigned char wram_host_bt[2 * 11 * 32];          /* (host tests: its own
 /* WRAM bank map (D000-DFFF window; bank 1 is always selected, so every function that switches must switch back to 1 before it returns):
      1  the fixed buffers above
      2  wild.h XA (D000: kills, bank, visits...) + life.c animals (D100)       - nothing else may use bank 2
-     3  WB_SCRATCH: fleet.c ship drawing (D000 src, D100 turned, D200 tiles)
+     3  WB_SCRATCH: fleet.c ship drawing (D000..D23F); campaign floor memory D400..DDD7
      4  WB_ARENA:   fleet_battle.c arena (D000)
      5  WB_BUGTILES: bug_set's sprite tiles (D000, 704 bytes)
-     6  free (4 KB)
+     6  textsoft.c shadow D000..D36F; BUG HIVE D370..DFFF (hive_int.h)
      7  fleet.c save block (D000) + wingmen (D100) */
 #define WB_BUGTILES 5   /* bank 5: the bug's cut sprite tiles, 2 frames x 11 cells x 32 bytes = 704 at D000 (bugbuild.c writes, bugspr.c uploads) */
 #define WB_SCRATCH 3
 #define WB_ARENA   4
+#define WB_DG_CACHE 3
+#define WRAM_DG_CACHE 0xD400   /* six 420-byte campaign records; keep clear of fleet drawing through D23F */
 #endif
