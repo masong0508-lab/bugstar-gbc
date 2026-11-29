@@ -2,6 +2,7 @@
 #include <gb/gb.h>
 #include <gb/cgb.h>
 #include <string.h>
+#include "wram.h"
 #include "sound.h"
 #include "input.h"
 #include "save.h"
@@ -59,8 +60,11 @@ static const INT8  BXL[3] = { -80, 80, 0 };
 #define BXMR(b) (rev ? (UINT16)(LAPM - BXM[b]) : BXM[b])        /* (driven backwards the boxes are where the road has them from the other end) */
 
 static const INT8 *sg;
-static INT8 rsg[16];                            /* the road driven the other way round: the bends reversed and mirrored */
-static UINT16 kp[12];                           /* this track's palettes */
+/* Temporary kart staging fits in the fade scratch of switchable WRAM bank 1.
+   Palette fades happen before/after the actual race, not while its road
+   interrupt is active. The interrupt-visible road_scx stays in fixed WRAM. */
+#define rsg WRAM_AT(WRAM_KART_REV, INT8)
+#define kp  WRAM_AT(WRAM_KART_PAL, UINT16)
 UINT8  rivals_on; UINT8 kart_trk; UINT8 kart_laps = 3, kart_rev = 0;
 #define trk kart_trk
 extern volatile UINT8 snd_song;
@@ -73,8 +77,8 @@ static UINT8  tf[1 + NRIV];                     /* ...and the 1/256 of a metre t
 static INT16  vel[1 + NRIV], lx[1 + NRIV];     /* speed (1/256 m a frame) and the sideways spot (128 = the road's edge) */
 static const INT8 *brow;                         /* the bend of every pair of road lines for the curve you are on: read straight from the ROM table */
 #define bend_at(i) (brow[(i) >> 1])
-static UINT8  tab[144];
-static UINT8  stripe, sky_x;
+#define tab WRAM_AT(WRAM_KART_TAB, UINT8) /* scratch, 144 scanlines; not an array for sizeof */
+static UINT8  stripe;
 UINT16 tot_t, best_run; static UINT16 stripe_acc, lap_t, frame;
 static INT16  head;
 static UINT8  lapn, bump_cd;
@@ -84,7 +88,10 @@ typedef struct { UINT16 m; INT16 lane; UINT16 life; UINT8 owner, f; INT8 tg; } S
 typedef struct { UINT16 m; INT16 lane; UINT16 life; } Oil;
 static Shell  shl;
 static Oil    oil[3];
-static UINT8  hold, boost_t, drift_t, got, stun[1 + NRIV], shield_t, gh_on; static UINT16 ghv;
+static UINT8  hold, boost_t, drift_t, got, stun[1 + NRIV], gh_on;
+/* SHIELD lasts 420 simulation ticks: a byte truncated it to 164. The extra
+   byte replaces the unused sky_x copy, keeping fixed WRAM unchanged. */
+static UINT16 shield_t, ghv;
 static UINT16 aicd[1 + NRIV], rs = 0xACE1;
 /* what is kept on the cartridge (after the Extra block of this slot): best trial times, the best cup */
 KSave ks;
@@ -217,7 +224,7 @@ static UINT8 rank_of(UINT8 j, const UINT16 *s){                   /* where racer
 static UINT8 place_now(void){
     UINT8 k, p = 1;
     if(!rivals_on) return 1;
-    for(k = 1; k <= NRIV; k++) if(tm[k] > tm[0]) p++;
+    for(k = 1; k <= NRIV; k++) if(tm[k] >= tm[0]) p++;
     return p;
 }
 
@@ -226,10 +233,11 @@ static void hit_kart(UINT8 k, UINT8 big){
     stun[k] = big ? 56 : 40;
     if(k == 0){ vel[0] >>= 2; sfx(SFX_HURT); } else vel[k] = 0;
 }
-static void drop_oil(UINT16 m, INT16 l){
+static UINT8 drop_oil(UINT16 m, INT16 l){
     UINT8 b; for(b = 0; b < 3 && oil[b].life; b++) ;
-    if(b == 3) b = 0;
+    if(b == 3) return 0; /* active hazards own their slots until expiration */
     oil[b].m = m; oil[b].lane = l; oil[b].life = 900;
+    return 1;
 }
 static void use_item(void){
     if(hold == 1){ boost_t = 70; sfx(SFX_LASER); }
@@ -237,9 +245,10 @@ static void use_item(void){
     else if(hold == 8){ shield_t = 420; sfx(SFX_SPARK); }
     else if(hold == 2){
         UINT8 k, tg = 255; INT16 g, best = 400;
+        if(shl.life){sfx(SFX_BACK);return;} /* keep the item until the projectile slot is free */
         for(k = 1; k <= NRIV && rivals_on; k++){ g = (INT16)(tm[k] - tm[0]); if(g > 0 && g < best){ best = g; tg = k; } }
         shl.m = tm[0] + 10; shl.lane = lx[0]; shl.owner = 0; shl.life = 240; shl.f = 0; shl.tg = (INT8)tg; sfx(SFX_FIRE);
-    } else if(hold == 3){ drop_oil(tm[0] - 9, lx[0]); sfx(SFX_SPLASH); }
+    } else if(hold == 3){if(!drop_oil(tm[0] - 9, lx[0])){sfx(SFX_BACK);return;}sfx(SFX_SPLASH);}
     hold = 0;
 }
 
@@ -256,15 +265,15 @@ static void items_tick(UINT8 go){
         if(dz <= 3 && dz >= -12 && dx > -44 && dx < 44){ UINT8 r = krnd() & 7; got |= 1 << b; hold = r < 2 ? 1 : r < 4 ? 2 : r < 5 ? 3 : r < 7 ? 7 : 8; if(r > 4 && place_now() == 1 && rivals_on && (krnd() & 1)) hold = 3; sfx(SFX_PICK); }
     }
     for(b = 0; b < 3; b++) if(oil[b].life){                                       /* oil: whoever drives into it spins */
-        oil[b].life--;
+        if(!--oil[b].life)continue;
         for(k = 0; k <= NRIV; k++){
             if(k && !rivals_on) break;
             dz = (INT16)(tm[k] - oil[b].m); dx = lx[k] - oil[b].lane;
             if(dz > -6 && dz < 6 && dx > -30 && dx < 30 && !stun[k]){ hit_kart(k, 0); oil[b].life = 0; if(k) sfx(SFX_SPLASH); break; }
         }
     }
-    if(shl.life){                                                              /* a shell: quicker than a kart, it steers toward its kart a little */
-        shl.life--; shl.f += 86; shl.m += 1 + (shl.f < 86);
+    if(shl.life && --shl.life){                                                 /* an expired projectile cannot deal a final phantom hit */
+        shl.f += 86; shl.m += 1 + (shl.f < 86);
         if(shl.tg >= 0){ INT16 tl = lx[(UINT8)shl.tg]; if(shl.lane < tl - 3) shl.lane += 3; else if(shl.lane > tl + 3) shl.lane -= 3; }
         for(k = 0; k <= NRIV; k++){
             if(k == shl.owner) continue;
@@ -288,7 +297,11 @@ static void drive(UINT8 go){
     INT8 dir = 0; UINT8 k, off = (lx[0] > 150 || lx[0] < -150);
     cap = off ? (boost_t ? 140 : 70) : (boost_t ? 400 : VMAX + (kart_body == 1 ? 40 : 0));
     if(go && !stun[0]){
-        if(HELD(J_A) || KX_GAS) v += boost_t ? 12 : (kart_body == 2 ? 7 : 4); else v -= 2;
+        if(HELD(J_A) || KX_GAS){
+            /* Turbo adds 12, faster than the 8-unit excess-speed slowdown.
+               Accelerate only up to the cap, including on slower ground. */
+            if(v < cap){ v += boost_t ? 12 : (kart_body == 2 ? 7 : 4); if(v > cap) v = cap; }
+        } else v -= 2;
         if(HELD(J_DOWN)) v -= 8;
         if(HELD(J_LEFT)) dir = -1;
         if(HELD(J_RIGHT)) dir = 1;
@@ -302,11 +315,16 @@ static void drive(UINT8 go){
     if(v > cap){ v -= (v - cap > 8) ? 8 : (v - cap); }
     if(v < 0) v = 0;
     lx[0] += dir * ((v >> 6) + (v > 0 ? 1 : 0) + (kart_body == 2 ? 1 : 0));
-    lx[0] -= (cur * v) >> 12;
+    /* Scale both bend directions toward zero. A signed right shift rounded
+       every tiny left bend down to -1, cancelling low-speed left steering.
+       Reuse the product (at most 30 * 400) for the sky heading as well;
+       unsigned heading arithmetic retains its 16-bit wrap. */
+    cur *= v;
+    if(cur < 0){ cur = -cur; lx[0] += cur >> 12; head = (INT16)((UINT16)head - (UINT16)(cur >> 10)); }
+    else { lx[0] -= cur >> 12; head = (INT16)((UINT16)head + (UINT16)(cur >> 10)); }
     if(lx[0] > 200) lx[0] = 200; if(lx[0] < -200) lx[0] = -200;
     if(kart_air((UINT16)(tm[0] & (LAPM - 1)), lx[0], v, HIT(J_B))){ boost_t = 60; sfx(SFX_LASER); }
     vel[0] = v; add_pos(0, v);
-    head += (cur * v) >> 10;
     stripe_acc += (UINT16)v;
     if(stripe_acc >= 1536){ stripe_acc -= 1536; stripe ^= 1; }
     if(gh_on && go){ vel[NRIV] = ghv; add_pos(NRIV, ghv); lx[NRIV] = -30; }                    /* the GHOST: the third rival's car, at your best lap's pace, in a time trial */
@@ -389,7 +407,7 @@ static void scene(void){
     if(cur < -30) cur = -30; if(cur > 29) cur = 29;
     brow = &kt_bv[(UINT8)(cur + 30) * 40U];
     tf_row = brow; tf_tp = &tab[HZ]; tf_sh = sh; tf_sd = sh_d; tab_fill();
-    memset(tab, 0, 16); memset(&tab[16], sky_x = (UINT8)(head >> 4), HZ - 16);
+    memset(tab, 0, 16); memset(&tab[16], (UINT8)(head >> 4), HZ - 16);
     for(k = 1; k <= NRIV; k++){                                             /* the rivals ahead of you, bigger as they near */
         INT16 dz = (INT16)(tm[k] - tm[0]);
         UINT8 y, o = 3 * (k - 1) + 3;
@@ -461,7 +479,7 @@ UINT8 kart_race(UINT8 t, UINT8 tt, UINT8 gpn) BANKED {
 #ifdef KX_OILSELF
     oil[0].m = tm[0] + 60; oil[0].lane = 0; oil[0].life = 900;
 #endif
-    memset(tab, 0, sizeof tab); flip(); set_stripes();
+    memset(tab, 0, 144); flip(); set_stripes();
     txt_win(0);                                                                   /* the HUD rows (BG rows 0 and 1) and the banner box (window rows 0..2) are drawn once; only their text changes */
     VBK_REG = 0; fill_bkg_rect(0, 0, 32, 2, T_BLANK); VBK_REG = 1; fill_bkg_rect(0, 0, 32, 1, TXT_GOLD); fill_bkg_rect(0, 1, 32, 1, TXT_WHITE); VBK_REG = 0;
     hbp = TXT_WHITE; hbpd = 0;
@@ -538,6 +556,6 @@ void kart_setup(void) BANKED {                                                 /
     hide_from(0);
     SCX_REG = 0; SCY_REG = 0;
     track_pal(0);
-    memset(tab, 0, sizeof tab); flip();
+    memset(tab, 0, 144); flip();
 }
 void kart_pal0(void) BANKED { track_pal(0); set_bkg_palette(4, 3, kt_pal); hide_from(0); }

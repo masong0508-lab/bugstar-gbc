@@ -31,6 +31,7 @@
 #include "space3d_art.h"
 #include "space3d.h"
 #include "space3d_int.h"
+#include "salvage.h"
 
 
 INT16  sz;                           /* the ship's height, 1/16 unit */
@@ -49,7 +50,8 @@ UINT8  pk3[4];                       /* the kind each planet palette (4..7) hold
 static UINT8 pal_used;                /* palette slots already claimed by the nearest visible worlds this frame */
 UINT8  arena_on, edge_on; INT16 ed_x, ed_y, ed_z;
 static Cand cand[16]; static UINT8 ncand;
-UINT8 near_pl, near_st, tgt, tgt_rear;
+UINT16 near_pl, near_st;
+UINT8 tgt, tgt_rear;
 INT16 tgt_d;
 /* Switching the same physical ship between flat and cockpit space must not
    teleport the station, reset the heading or invent a different altitude. */
@@ -144,7 +146,7 @@ static void cand_add(UINT8 s, UINT8 st, INT16 x, INT16 y, INT16 z){
 void s3_scan(void) BANKED {                                                     /* every star near the ship: what to draw, what is in reach, the nearest */
     UINT8 cx = (UINT8)(((shx >> 4) >> 8) & 15), cy = (UINT8)(((shy >> 4) >> 8) & 15), i, j, nearest = 0;
     INT16 best = 32000, best_pl = 32000, best_st = 32000, sx, sy, cz;
-    ncand = 0; near_pl = near_st = 255;
+    ncand = 0; near_pl = near_st = STAR_NONE;
     for(j = 0; j < 5; j++) for(i = 0; i < 5; i++){
         UINT8 s = (UINT8)((((cy + j - 2) & 15) << 4) | ((cx + i - 2) & 15));
         INT16 dx = unit(star_px(s) << 4, shx), dy = unit(star_py(s) << 4, shy), dz = star_z(s) - (sz >> 4), ad, ex, ey, ez;
@@ -164,9 +166,9 @@ void s3_scan(void) BANKED {                                                     
        exact centre the old A check always landed on the planet instead.
        Choose whichever *physical object* is nearer, then expose only that
        action. Also avoid one star later in scan order stealing the prompt. */
-    if(near_pl != 255 && near_st != 255){
-        if(best_st <= best_pl) near_pl = 255;
-        else near_st = 255;
+    if(near_pl != STAR_NONE && near_st != STAR_NONE){
+        if(best_st <= best_pl) near_pl = STAR_NONE;
+        else near_st = STAR_NONE;
     }
     tgt = sv.el.jk == J_SEND ? sv.el.jd : nearest;
 }
@@ -209,7 +211,7 @@ static void target_mark(void){
    nearly impossible to locate against the starfield in first-person flight.
    One existing 8x16 arrow sprite, no textures, no extra actors, no heap. */
 static void station_beacon(void){
-    UINT8 s = near_st != 255 ? near_st : tgt;
+    UINT8 s = near_st != STAR_NONE ? near_st : tgt;
     INT16 dx = unit(star_px(s) << 4, shx) + ST_DX;
     INT16 dy = unit(star_py(s) << 4, shy) + ST_DY;
     INT16 dz = star_z(s) - (sz >> 4) + 8, sx, sy, cz;
@@ -275,17 +277,20 @@ static void list_things(UINT8 frame){
     UINT8 i;
     INT16 sx, sy, cz, dx, dy;
     for(i = 0; i < NB3; i++){ B3 *b = &bolt[i];
+        if(!b->life) continue;           /* dead bolts need no 32-bit world wrapping or camera maths */
         dx = unit(b->x, shx); dy = unit(b->y, shy);
-        if(b->life && inbox(dx) && inbox(dy) && proj(dx, dy, (b->z - sz) >> 4, &sx, &sy, &cz)) dot(cz < 70 ? TS(DOT2) : TS(DOT1), sx, sy, PAL_LAS);
+        if(inbox(dx) && inbox(dy) && proj(dx, dy, (b->z - sz) >> 4, &sx, &sy, &cz)) dot(cz < 70 ? TS(DOT2) : TS(DOT1), sx, sy, PAL_LAS);
     }
     for(i = 0; i < NO3; i++){ B3 *o = &orb[i];
+        if(!o->life) continue;
         dx = unit(o->x, shx); dy = unit(o->y, shy);
-        if(o->life && inbox(dx) && inbox(dy) && proj(dx, dy, (o->z - sz) >> 4, &sx, &sy, &cz)) spr(T_ORB, sx - 4, sy - 4, PAL_ORB);
+        if(inbox(dx) && inbox(dy) && proj(dx, dy, (o->z - sz) >> 4, &sx, &sy, &cz)) spr(T_ORB, sx - 4, sy - 4, PAL_ORB);
     }
     for(i = 0; i < NP3; i++){ P3 *p = &pir[i];
         UINT8 pal;
+        if(!p->st) continue;
         dx = unit(p->x, shx); dy = unit(p->y, shy);
-        if(!p->st || !inbox(dx) || !inbox(dy) || !proj(dx, dy, (p->z - sz) >> 4, &sx, &sy, &cz)) continue;
+        if(!inbox(dx) || !inbox(dy) || !proj(dx, dy, (p->z - sz) >> 4, &sx, &sy, &cz)) continue;
         /* The story beast flashes when its core is open. Keep its two
            palettes below slot 4: slot 4+ belongs to nearby planets, and
            sharing it made the boss randomly change colour during fights. */
@@ -295,9 +300,11 @@ static void list_things(UINT8 frame){
         else dot(TS(DOT2), sx, sy, pal);
     }
     for(i = 0; i < NPOD3; i++){ Pod3 *q = &pod[i];
+        if(!q->life) continue;
         dx = unit(q->x, shx); dy = unit(q->y, shy);
-        if(q->life && inbox(dx) && inbox(dy) && proj(dx, dy, (q->z - sz) >> 4, &sx, &sy, &cz)){
-            if(cz < 160) spr(T_POD, sx - 4, sy - 8, PAL_LAS); else dot(TS(DOT2), sx, sy, PAL_LAS);
+        if(inbox(dx) && inbox(dy) && proj(dx, dy, (q->z - sz) >> 4, &sx, &sy, &cz)){
+            UINT8 pal=q->g==SALV_FUEL?PAL_MISC:q->g==SALV_REPAIR?PAL_ORB:PAL_LAS;
+            if(cz < 160) spr(T_POD, sx - 4, sy - 8, pal); else dot(TS(DOT2), sx, sy, pal);
         }
     }
 }
@@ -339,6 +346,9 @@ static void list_worlds(void){
 }
 void s3_flush(UINT8 frame) BANKED {                                             /* (in VBlank) the sprites, the background's turn, the twinkle */
     UINT8 i;
+    /* Dialogue restores the ordinary two-row HUD at Y=128. The cockpit's
+       controls/destination need its third row visible again after return. */
+    hud_pos(HUD3_Y);
     shake_tick();
     /* Exactly two 256px repeats per revolution: 81.5px/radian, near the 80px lens.
        The old 63/128 ratio jumped 8px every time yaw wrapped through north. */

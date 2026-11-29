@@ -1,5 +1,63 @@
 # PARITY: BUGSTAR GBA vs BUGSTAR GBC
 
+## Queen memory reveals and bank-safe dialogue — 22 November 2026
+
+- The real Queen-victory script now tells an eight-part memory story,
+  matching Bolt's ship conversations: ship and lost name, seed worlds,
+  insect crew, crash and imprisonment, the King's machine, Bolt's
+  escape, a name the King cannot force, and **DAWN on core eight**.
+  Previously the first queen explicitly revealed the name that the
+  eighth core was meant to uncover.
+- The eight story lines fit the existing 110-byte WRAM text area.
+  `dungeon_won` copies the chosen ROM-bank string into that area
+  before the dialogue renderer switches banks, as the existing
+  evidence-card code already does. No new memory, saved flag, or asset.
+- `tools/check_story.py` now audits both actual sources of the eight
+  memory scenes; `tools/check_queen_memory_runtime.py` executes the
+  production queen-reward path and `world_freed` across 2,048 world/core
+  combinations under sanitizers and verifies duplicate-queen and
+  post-eight-core behavior. ROM/header and GBC emulator checks remain
+  release gates.
+
+## Bolt dialogue and procedural-world coherence — 22 November 2026
+
+- The GBC story is deliberately not a copy of the GBA's five Tech Hive
+  campaign: **eight different world-queen victories** restore Bolt's eight
+  memory cores, and the Technobeast appears after those cores are collected.
+- Bolt now tells the player to follow the dungeon arrow on a world whose
+  queen has not surrendered a core, or to **launch and select a new star**
+  when the current world's queen is already beaten. A replay of the same
+  queen is not presented as progress. His comments on the current world use
+  its actual procedural class, not an unrelated Garden/Pond/Anthill GBA
+  chapter chosen by the campaign progress counter.
+- The final pre-beast dialogue names the galactic chart action and the
+  glowing-core attack window; after victory, the story acknowledges that
+  not every world or captive has been rescued.
+- `tools/check_bolt_guidance.py` executes real GBC Bolt dialogue and the
+  real `world_freed` lookup under sanitizers across all 256 stars, 12
+  biomes, 0..8 cores and both ending states. No extra WRAM, save fields,
+  story frames or gameplay allocations.
+
+## Space salvage parity — 22 November 2026
+
+- Both flat (2D) and cockpit (3D) pirate fights can drop fuel cells or field
+  repair kits alongside their existing random trade goods. A pickup is
+  triggered by flying into the existing crate sprite; no new OAM sprites,
+  WRAM arrays, save fields, or extra projectile slots are allocated.
+- Fuel cells restore up to 6 units of jump fuel, repair kits restore up to
+  12 HP or (if healthy) 10 MP used as the ship's shield. When resources or
+  cargo are full, the same pickup grants a small gold salvage credit.
+  Markers use distinct existing palettes in each view and all displays
+  show the amount actually awarded.
+- Reward calculations live in existing combat bank 10 as a banked helper,
+  so the resource-limited 3D cockpit bank 19 does not duplicate award code;
+  bank switch occurs only on a rare collected pickup, never in rendering.
+- `tools/check_salvage.py` executes the production shared GBC reward logic
+  under ASan/UBSan across 160,000 constrained pickup scenarios and checks
+  both 2D and 3D spawn, collision and marker code. Cartridge/header and ROM
+  bank/stack checks must pass before publishing this port.
+
+
 Reference: the GBA game (github masong0508-lab/bugstar), commit 440c557 (1 Nov 2026). This file says what the GBC port
 matches, what it only approximates, what is not ported yet, and what the Game Boy Color cannot do. It was made by reading the
 GBA README/ROADMAP and grepping this source; "not verified in play" marks lines I did not run in an emulator.
@@ -30,8 +88,12 @@ GBA README/ROADMAP and grepping this source; "not verified in play" marks lines 
   - **Real 3D story progression:** after eight data cores are recovered, SELECT on the galaxy chart can choose the Technobeast lair just like 2D. The boss reuses the 3D flagship actor, has a telegraphed opening/closing core, a direction pointer, a live HP readout, a three-orb attack and the original 5,000-gold/300-fame/200-XP ending rewards. The boss cannot despawn or block later visits if the player retreats and warps back. This is an initial gameplay-integrated GBC boss, **not** a claim of entirely new giant boss artwork. It does not add any sprites or save slots.
   - **Reliability/performance:** cosmetic dust now comes after worlds and dangerous objects in the existing 40-sprite budget. 3D range includes altitude. Long-range aim-assist vectors are normalized before 16-bit multiplication so laser shots do not reverse; assist also stops pulling shots towards unreachable targets.
   - No extra framebuffers or monster/shot slots. `python3 tools/check_space3d.py` verifies view projection, port-versus-planet selection, aim-vector arithmetic, 3D finale progression and sprite budgets; GBDK ROM compilation checks actual C and RAM/ROM budgets.
+- **Space travel and combat reliability (November 2026):** all 256 worlds can now be landed on and docked at in both flight views. Transient lookups use 256 for "none"; world 255 previously collided with the old byte sentinel, while HUD tags also collided with worlds 251–253. The arrow cache, labels, docking beacons, view-switch references, nearby braking and pirate safe zones use the same complete world range. Saved world IDs remain bytes and the save format is unchanged. The cockpit pirate timer now holds its intended 260–387 simulation ticks instead of wrapping to 4–131. Removing stale arrow outputs, moving chart-only coordinates into that chart's local scope, and dropping a write-only menu flag leave fixed WRAM **two bytes smaller**, with variables ending at `0xCBE1` and **1,055 bytes** available for the stack.
+- **Visible cockpit guidance and space verification:** the third HUD row is restored at Y=120 after dialogue returns; the ordinary two-row HUD previously put the controls below the screen after the introduction and warp reports. A bounded cell-count copy also keeps the nearby world's name after the A/B controls in the actual SDCC cartridge build. `tools/check_space_runtime.py` executes production C under UBSan: all 256 IDs across four generated galaxies, real A-button dispatch, chart arrivals, 8-way view changes, braking/safe zones, short and long HUD names, cached arrows, 1,003,520 sampled overlap positions, all 128 pirate intervals and every countdown tick, and the actual HUD flush. The unchanged save/menu and prior gameplay checks pass. Separate PyBoy ROMs using the existing `TEST_SPACE`/`TEST_RICH` hooks (plus `TEST_3D` for the cockpit) traversed the real chart, warp, world-255 station, undock and landing paths with controller input only: 6,563 emulator frames in 3D and 5,879 in 2D. Screenshots and window-register checks confirm visible prompts, Y=120 for cockpit flight, Y=128 for flat flight, and the normal landing dialogue position. Both runs produced valid version-6 world-255 autosaves with matching checksums. These are bounded emulator replays, not complete-game or hardware passes. The separate production ROM passes cartridge checksums and ROM-bank limits; bank 19 retains 934 bytes free and bank 18 retains 3,913.
 - Kart racing and KART WORLD (grand prix, time trial, quick race, items, jump pads), mining, feats, extras cards, how-to guide, debug menu.
 - **KART WORLD polish** (this pass): 1, 3 or 5 laps, a FINAL LAP banner, FORWARD or REVERSE (the same road driven the other way round), a results box after every race, best lap / best race / best time trial per track and per way kept in their own SRAM block (offset 3072, older saves just start empty), a records panel in the track menu, KART and WAR tunes, count-down beeps. The road runs at ~57 fps (raw STAT interrupt, VBlank-only HUD and palette writes, assembly row fill).
+- **Kart shield reliability (November 2026):** SHIELD now lasts its intended 420 simulation ticks; its byte-sized timer previously wrapped to 164. It still absorbs collisions and spends 90 ticks per hit. The two-byte timer replaces an unused one-byte sky-scroll copy, so fixed WRAM usage and save layouts do not grow. `tools/check_kart_items.py` runs the actual C item code under UBSan, including every lifetime tick, oil/shell collisions, expiry, refresh, rival hits and both turbo items. The GBDK build retains 1,053 bytes of stack headroom and adds 23 bytes to ROM bank 24; the final 8 MiB cartridge passes checksum checks and a PyBoy boot/title check. No new hardware or complete-race playthrough is claimed for this timer fix.
+- **Kart directional control and turbo caps (November 2026):** low-speed recovery now responds equally on left and right bends; rounding a small negative curve force down to -1 previously cancelled left steering and biased the sky heading. Turbo acceleration now stops at its intended 400-unit cap, instead of adding 12 and subtracting only 8 indefinitely. Entering grass or losing turbo while holding A still slows gradually, by at most 8 units per tick from excess-speed correction. No fixed WRAM or save fields were added: the production ROM retains 1,053 bytes of stack headroom, with 1,768 bytes free in bank 24. `tools/check_kart_control.py` passes 3,580,128 mirrored cases across the valid speed/curve range, all bodies and control combinations, plus acceleration, cap, slowdown, recovery and heading-wrap checks. A separate ROM using the existing debug race-start hooks was driven with real PyBoy controller input for 480 frames: turbo stayed at or below 400 and returned to normal speed 256 after expiry. Velocity was inspected read-only; no runtime memory was changed. This is bounded race verification, not a complete race or hardware pass.
 - **WARSHIP RAID** (this pass, EXTRAS, level 6): the GBA's colossal warships as a one-screen mission: a hull of 2, 4 or 6 guns over a world whose planet-buster is counting down; shoot the guns, then the core. Your ship parts count (LASER, GUNS, ENGINE, HULL, SHIELD). Gold, XP and fame; each size opens the next; best times kept (SRAM offset 3584).
 - **STATS book** (this pass, EXTRAS): three pages of counters (adventure, galaxy, games).
 - **BUG HIVE, a real colony game** (this pass, EXTRAS card BUG HIVE; banks 45..51; it never overrides or gates the main game: ignore it, or raise a hive beside it). Emulator-tested with frames looked at:
@@ -50,6 +112,7 @@ GBA README/ROADMAP and grepping this source; "not verified in play" marks lines 
   - Not done in BUG HIVE: the map is fixed at 32x32 with no flooding or cave-ins, no real hardware test.
 
 - **HUD** (this pass): bars glide to the real value, the heart bar blinks at low HP, numbers are four characters wide (K past 9999), STATUS pips shrink for long numbers. The level cap stays 999 (audited: every level multiplication fits 16 bits there; 9999 would not).
+- **GBC quest reliability (November 2026):** town exploration contracts now count all 256 planets without overflow, never request more unvisited planets than remain, and repair impossible goals from older saves without discarding their promised payout. Abandoning an active town quest requires pressing SELECT twice; completed quests cannot be dropped accidentally. The bounty office compares 16-bit kill, pirate, and mining totals correctly across rollover. Bolt's first memory no longer gives away his final name. Host tests compile the real quest/bounty C functions under UBSan before ROM packaging.
 - **Save safety** (this pass): every slot is written twice (a mirror at SRAM offset 4096 first, then the real copy); a torn write leaves one good copy and load falls back to the mirror. The host test covers it.
 - Saving: 3 slots, checksums, 6 difficulties, old-save conversion (versions 1 to 4).
 
@@ -122,3 +185,49 @@ GBA README/ROADMAP and grepping this source; "not verified in play" marks lines 
 
 - COLOURS (OPTIONS): NORMAL, CONTRAST (three levels a channel), GREEN, SEPIA. One filter in bank 0 (src/clr.c) replaces the library's palette setters, so every scene follows it. Known flaw: changing it live in the options page can show the previous look until you leave the page.
 - Town people (src/town4.c, bank 52: three per town, a job, a chat, an errand for gold/XP/fame), planet shop: mana potion and four-leaf clover, galaxy: star classes colour unvisited stars. Bank 0 has about 50 bytes left.
+
+## 24 November 2026: dungeon spawn spacing and queen safety
+
+- Regular monsters spawn on separate walkable cells, rather than occupying
+  the same metatile. The existing ten-actor cap is unchanged.
+- On a boss floor, one actor slot and the queen's own dry ground cell are
+  reserved before spawning the other monsters or treasure. No chest, potion,
+  memory clue or ordinary enemy can overlap that boss cell.
+- A failed two-room placement is repaired with a distant chamber before
+  connecting corridors; the entrance and exit/cage stay in separate rooms.
+- A host test compiles the real GBC floor generator (including labyrinths)
+  under sanitizers and checks deterministic layout, actor uniqueness, and
+  boss/exit placement across thousands of generated floors. No new VRAM,
+  WRAM actor storage, or save layout changes.
+
+- CI pins GBDK-2020 4.5.0: the 4.6.0 palette declarations use a different calling convention from the game's OLDCALL palette overrides. Pinning the compatible compiler/headers prevents unrelated toolchain upgrades breaking the GBC ROM; a future 4.6 migration needs real colour-filter/emulator validation.
+
+## 24 November 2026: GBC mining interaction and rendering
+
+- The eight-swing mining game supports B/START cash-out of completed swings;
+  B before starting returns without beginning or awarding a session. The
+  motherlode bonus still requires a completed eight-swing run and a streak
+  of at least four good swings. Results show earned gold as you play.
+- Score the visible marker before moving it. Repaint the target band once
+  per swing and change only two one-tile cells when the pick moves; no text
+  or palette VRAM writes during stationary timing frames. No added static
+  WRAM or SRAM fields. Existing lifetime ore-counter rollover is preserved.
+- Host regression extracts the actual scoring and UI functions, simulates
+  timed input and verifies the cash-out, one-payment, marker-write and
+  cancellation paths. Real-device FPS remains unmeasured.
+
+## 24 November 2026: GBC dungeon combat and controls
+
+- Reward a defeated slime/spore parent before its actor slot is reused;
+  snapshot its coordinates before spawning children. A bite only targets
+  actors alive when it began, so newborn enemies cannot take the same hit.
+  The ten-actor limit and reserved queen slot are unchanged.
+- Retain potion pickups when the nine-potion inventory is full. A+SELECT
+  changes spells without an accidental bite in either button-press order.
+- Production bite/spawn regression tests exact parent and child rewards,
+  positions, dense actor capacity, queen protection and the input/pickup
+  call-site guards. No new SRAM fields or persistent WRAM arrays.
+
+- 2026-11-27: 3D approach requires precision speed before landing/docking; B+A is the explicit combat override, preserving the 2D input scheme. Overspeed HUD says brake first. Host navigation tests exercise arrival denial and combat override across all 256 destinations and four seeds.
+
+- 2026-11-27: GBC race HUD ties now use the results tie rule; shell and oil deployment preserves held items when the fixed pools are occupied, including enemy shells. Expired items no longer collide. Existing item test exercises the actual busy-pool and expiration paths. No added actor or WRAM allocation.
