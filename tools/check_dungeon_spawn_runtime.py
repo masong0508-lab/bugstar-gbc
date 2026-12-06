@@ -26,9 +26,9 @@ typedef int8_t INT8;
 #define WRAM_TXT 0xDE20
 #define WRAM_DG_CACHE 0xD400
 #define WB_DG_CACHE 3
-enum { D_FLOOR,D_FLOOR2,D_WALL,D_FACE,D_DOWN,D_UP,D_CHEST,D_OPEN,D_CAGE,D_FREED,D_POTION,DG_NMT };
+enum { D_FLOOR,D_FLOOR2,D_WALL,D_FACE,D_DOWN,D_UP,D_CHEST,D_OPEN,D_CAGE,D_FREED,D_POTION,D_SHORT,D_SHUP,DG_NMT };
 enum { K_SPIDER,K_BEETLE,K_WASP,K_SLIME,K_CRAWLER,K_GOLEM,K_MOTH,K_SPORE,K_SHADE,K_STINGER,K_CRAB,K_REAPER,K_QUEEN };
-enum { DG_EXIT=1,DG_DOWN,DG_FAINT,DG_WIN,DG_TITLE,DG_UP };
+enum { DG_EXIT=1,DG_DOWN,DG_FAINT,DG_WIN,DG_TITLE,DG_UP,DG_DOWN2,DG_UP2 };
 #define BN_QUEEN 1
 typedef struct { UINT16 x,y; UINT8 kind,hp,cool,flash,frame,alive; INT8 kx,ky; UINT8 st,t; INT8 lx,ly; } Mon;
 typedef struct { UINT8 x,y,w,h; } Room;
@@ -64,6 +64,10 @@ int main(void){
         for(depth=1;depth<=floors;depth++){
             dg_make_floor();count++;maze+=lab!=0;
             CHECK(nrooms>=2 && nrooms<=NROOM);
+            unsigned sd=0,su=0;
+            for(unsigned pos=0;pos<DW*DW;pos++){sd+=dmap[pos]==D_SHORT;su+=dmap[pos]==D_SHUP;}
+            CHECK(sd==(unsigned)has_short(depth));
+            CHECK(su==(unsigned)(depth>3&&has_short(depth-2)));
             int upx=rooms[0].x+rooms[0].w/2,upy=rooms[0].y+1;
             CHECK(DM(upx,upy)==D_UP);
             CHECK(bx<512 && by<512 && floor_tile(bx>>4,by>>4));

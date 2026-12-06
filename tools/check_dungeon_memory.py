@@ -64,9 +64,9 @@ typedef int16_t INT16;
 #define WB_DG_CACHE 3
 #define DG_BASE_FAMILY(k) ((k)&3)
 #define LUCKY(x) (x)
-enum {D_FLOOR,D_FLOOR2,D_WALL,D_FACE,D_DOWN,D_UP,D_CHEST,D_OPEN,D_CAGE,D_FREED,D_POTION,DG_NMT};
+enum {D_FLOOR,D_FLOOR2,D_WALL,D_FACE,D_DOWN,D_UP,D_CHEST,D_OPEN,D_CAGE,D_FREED,D_POTION,D_SHORT,D_SHUP,DG_NMT};
 enum {K_SPIDER,K_BEETLE,K_WASP,K_SLIME,K_CRAWLER,K_GOLEM,K_MOTH,K_SPORE,K_SHADE,K_STINGER,K_CRAB,K_REAPER,K_QUEEN};
-enum {DG_EXIT=1,DG_DOWN,DG_FAINT,DG_WIN,DG_TITLE,DG_UP};
+enum {DG_EXIT=1,DG_DOWN,DG_FAINT,DG_WIN,DG_TITLE,DG_UP,DG_DOWN2,DG_UP2};
 enum {SFX_HIT,SFX_FIRE,SFX_DIE,SFX_COIN,SFX_FANFARE,SFX_PICK};
 enum {BN_BEAST,BN_QUEEN,BN_ATTACK};
 typedef struct {UINT16 x,y;UINT8 kind,hp,cool,flash,frame,alive;INT8 kx,ky;UINT8 st,t;INT8 lx,ly;} Mon;
@@ -91,7 +91,7 @@ static void wram_bank(UINT8 n){if(n<1||n>7)abort();bank=n;bank_switches++;}
 #define dmap WRAM_AT(WRAM_DMAP,UINT8)
 #define DM(x,y) dmap[((y)&31)*DW+((x)&31)]
 #define EX_SPELL spell_byte
-static const UINT8 solid_tab[DG_NMT]={0,0,1,1,0,0,1,1,1,1,0};
+static const UINT8 solid_tab[DG_NMT]={0,0,1,1,0,0,1,1,1,1,0,0,0};
 #define solid_mt(t) solid_tab[t]
 static unsigned loot_rolls,clues,paid,parents,children,queen_kills,dialogues,queen_banners;
 static char last_caption[110];
@@ -277,9 +277,51 @@ static void lifetime_and_modes(void){
     }
     canaries();puts("Portal-first ascent, fresh expeditions, mode isolation, depth bounds and no-bounce latch PASS");
 }
+static void shortcut_pairs(void){
+    unsigned pairs=0, skipped=0;
+    for(UINT32 seed=1;seed<=160;seed++){
+        for(UINT8 d=2;d<=4;d++){
+            UINT16 cells[16]; UINT8 on=1;
+            fresh(); sv.seed=seed; depth=d; make();
+            unsigned n=find_tiles(D_SHORT,cells);
+            CHECK(n==(unsigned)has_short(d));
+            if(!n){ CHECK(!dg_travel(DG_DOWN2)); skipped++; continue; }
+            UINT16 source=cells[0];
+            CHECK(!blocked((source%32)*16+8,(source/32)*16+12,5));
+            CHECK(!dg_stair_step(D_SHORT,&on));
+            CHECK(!dg_stair_step(D_FLOOR,&on)&&!on);
+            CHECK(dg_stair_step(D_SHORT,&on)==DG_DOWN2);
+            UINT8 map[1024]; Mon actors[NMON];
+            memcpy(map,dmap,sizeof map); memcpy(actors,mon,sizeof mon);
+            UINT16 before_rng=rng;
+            unsigned before=bank_switches;
+            CHECK(dg_travel(DG_DOWN2)&&depth==d+2);
+            CHECK(bank_switches-before<=72); /* actual bank-switch budget */
+            make();
+            CHECK(!dg_revisit && find_tiles(D_SHUP,cells)==1);
+            CHECK(DM(bx>>4,(by-2)>>4)==D_SHUP && !blocked(bx,by,5));
+            on=1; CHECK(!dg_stair_step(D_SHUP,&on));
+            CHECK(!dg_stair_step(D_FLOOR2,&on));
+            CHECK(dg_stair_step(D_SHUP,&on)==DG_UP2);
+            before=bank_switches; travel(DG_UP2);
+            CHECK(bank_switches-before<=150);
+            CHECK(depth==d&&dg_revisit&&DM(bx>>4,(by-2)>>4)==D_SHORT);
+            CHECK((by-2)/16*32+bx/16==source);
+            CHECK(!memcmp(map,dmap,sizeof map)&&!memcmp(actors,mon,sizeof mon)&&rng==before_rng);
+            pairs++;
+        }
+    }
+    CHECK(pairs>90&&skipped>90);
+    fresh(); depth=1; make(); CHECK(!dg_travel(DG_UP2)&&!dg_travel(DG_DOWN2));
+    depth=6; make(); CHECK(!dg_travel(DG_DOWN2));
+    hell=1; CHECK(!dg_travel(DG_UP2));
+    hell=0; pit=1; CHECK(!dg_travel(DG_UP2));
+    canaries();
+    printf("Paired shortcut travel, exact restoration and batched bank budget: %u pairs, %u non-shortcut floors PASS\\n",pairs,skipped);
+}
 int main(void){
     memset(banks,0xA7,sizeof banks);
-    two_chests();potions();split_children();six_floors();one_time_events();queen_and_cage();lifetime_and_modes();
+    two_chests();potions();split_children();six_floors();one_time_events();queen_and_cage();lifetime_and_modes();shortcut_pairs();
     printf("GBC dungeon memory: real bank arrays, six 420-byte records and %u bank switches PASS\n",bank_switches);
     return 0;
 }
@@ -308,7 +350,7 @@ caller_prefix = r"""
 #include <assert.h>
 typedef uint8_t UINT8; typedef uint16_t UINT16; typedef uint32_t UINT32;
 #define BANKED
-enum {DG_EXIT=1,DG_DOWN,DG_FAINT,DG_WIN,DG_TITLE,DG_UP};
+enum {DG_EXIT=1,DG_DOWN,DG_FAINT,DG_WIN,DG_TITLE,DG_UP,DG_DOWN2,DG_UP2};
 static struct {UINT8 star,zone;UINT16 level,hp;UINT32 gold;} sv;
 static struct {UINT8 diff,faint;} opt;
 static UINT8 kind,floors,depth,inv,atk,face,portal_go;

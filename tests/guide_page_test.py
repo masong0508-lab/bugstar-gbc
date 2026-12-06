@@ -30,4 +30,5 @@ assert f"#define GUIDE_INSTRUMENTS {titles.index('INSTRUMENTS')}" in hdr
 assert titles.index("STATION JOBS")==titles.index("STATIONS")+1
 for line in ("< >: BROWSE OFFERS", "HUNT: DOCK ANYWHERE", "LOCAL OR LONG ROUTE.", "DOCK AT THE MARKED", "STATION TO GET PAID."):
     assert line in pages[titles.index("STATION JOBS")][2] and line in hdr
+assert "3 ARROWS: 2 FLOORS." in pages[titles.index("IN A DUNGEON")][2] and "3 ARROWS: 2 FLOORS." in hdr
 print("GBC HUD help: 19 indexed pages, 20-column text, instrument meanings PASS")

@@ -31,6 +31,7 @@
 
 #include "dungeon_int.h"
 #include "dungeon_extra.h"
+typedef char dg_vram_layout[(MON_TILE0 >= DG_NTILES && !(MON_TILE0 & 1) && MON_TILE0 + MON_NTILES + DG_EXTRA_TILES <= PET_TILE) ? 1 : -1];
 
 Room   rooms[NROOM]; UINT8 nrooms;
 Mon    mon[NMON];
@@ -50,7 +51,7 @@ static UINT8  left_mt, top_mt;
 
 static UINT8 rnd8(void){ rng ^= rng << 7; rng ^= rng >> 9; rng ^= rng << 8; return (UINT8)rng; }
 static UINT8 rndn(UINT8 n){ return n ? (UINT8)(((UINT16)rnd8() * n) >> 8) : 0; }
-static const UINT8 solid_tab[DG_NMT] = { 0, 0, 1, 1, 0, 0, 1, 1, 1, 1, 0 };   /* by tile: wall, face, cage, chest, opened chest and freed cage stop you */
+static const UINT8 solid_tab[DG_NMT] = { 0, 0, 1, 1, 0, 0, 1, 1, 1, 1, 0, 0, 0 };   /* by tile: wall, face, cage, chest, opened chest and freed cage stop you */
 #define solid_mt(t) solid_tab[t]
 /* (x >> 4 done as (x >> 1) >> 3 on a byte, and the row as a mask and one shift: 16-bit shifts by 4 are slow on this CPU, and this runs for every step of every monster) */
 static UINT8 ground_at(UINT16 x, UINT16 y){ if((x | y) >= DW * 16) return D_WALL; return dmap[(UINT16)((y & 0x1F0) << 1) + (UINT8)(((UINT8)(x >> 1)) >> 3)]; }

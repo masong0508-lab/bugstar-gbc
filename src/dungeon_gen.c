@@ -30,57 +30,116 @@ typedef struct {
 typedef char dg_record_size[(sizeof(DgFloorMemory) == 420) ? 1 : -1];
 typedef char dg_cache_bound[(WRAM_DG_CACHE >= 0xD240 && WRAM_DG_CACHE + sizeof(DgFloorMemory) * DG_MEMORY_FLOORS <= 0xE000) ? 1 : -1];
 UINT8 dg_revisit;
-static UINT8 dg_arrive;                                      /* 1: climbed from below, arrive on DOWN */
+static UINT8 dg_arrive;                                      /* previous travel result; 0 for initial entry */
 static UINT8 memory_ok(void){ return !hell && !pit && depth && depth <= floors && floors <= DG_MEMORY_FLOORS; }
+
+/* Both endpoints use the same depth hash. No RNG calls, cache fields or
+   extra fixed-RAM variables. In the original backup an occupied endpoint
+   could vanish on one floor but not its partner. Always reserve a fallback
+   in the monster-free first room, distinct from the ordinary UP and spawn. */
+static UINT8 has_short(UINT8 d){
+    UINT16 h;
+    if(hell || pit || floors > DG_MEMORY_FLOORS || d < 2 || d + 2 > floors) return 0;
+    h = (UINT16)world_seed(sv.star) ^ ((UINT16)d * 0x5A3Du) ^ ((UINT16)sv.zone << 9) ^ 0x71C3u;
+    h ^= h >> 7; h = (UINT16)(h * 0x2D3Bu); h ^= h >> 5;
+    return (h % 3) == 0;
+}
+static void stairs_extra(void){
+    Room *first = &rooms[0];
+    UINT8 x,y,i;
+    if(!memory_ok()) return;
+    if(depth > 3 && has_short(depth - 2))
+        DM(first->x, first->y + 1) = D_SHUP;
+    if(!has_short(depth)) return;
+    /* Prefer the archived penultimate room. Only use unoccupied floor,
+       never overwrite a chest, potion, cage, ordinary stair or actor. */
+    if(nrooms >= 3){
+        Room *r = &rooms[nrooms - 2];
+        for(y = r->y + 1; y + 1 < r->y + r->h; y++)
+            for(x = r->x + 1; x + 1 < r->x + r->w; x++){
+                if(DM(x,y) != D_FLOOR && DM(x,y) != D_FLOOR2) continue;
+                for(i = 0; i < NMON; i++)
+                    if(mon[i].alive && (mon[i].x >> 4) == x && (mon[i].y >> 4) == y) break;
+                if(i == NMON){ DM(x,y) = D_SHORT; return; }
+            }
+    }
+    DM(first->x + first->w - 1, first->y + 1) = D_SHORT;
+}
 
 void dg_trip_reset(void) BANKED {
     dg_arrive = dg_revisit = boss_clue_seen = 0;
     wram_bank(WB_DG_CACHE); memset(DG_MEMORY, 0, sizeof(DgFloorMemory) * DG_MEMORY_FLOORS); wram_bank(1);
 }
 void dg_floor_left(void) BANKED {
-    DgFloorMemory *m; UINT16 i; UINT8 j, bits, t;
+    DgFloorMemory *m; UINT16 i; UINT8 j, k, bits, t, packed[8];
     wram_bank(1); if(!memory_ok()) return;
     wram_bank(WB_DG_CACHE); m = &DG_MEMORY[depth - 1]; wram_bank(1);
-    for(i = 0; i < 256; i++){
-        bits = 0;
-        for(j = 0; j < 4; j++){
-            t = dmap[(i << 2) + j];
-            t = (t == D_OPEN || t == D_FREED) ? 1 : t == D_FLOOR ? 2 : t == D_FLOOR2 ? 3 : 0;
-            bits |= t << (j << 1);
+    /* Pack eight bytes while bank 1 is mapped, then write the group in
+       bank 3. This replaces 256 bank round trips with 32. */
+    for(i = 0; i < 256; i += 8){
+        for(k = 0; k < 8; k++){
+            bits = 0;
+            for(j = 0; j < 4; j++){
+                t = dmap[((i + k) << 2) + j];
+                t = (t == D_OPEN || t == D_FREED) ? 1 : t == D_FLOOR ? 2 : t == D_FLOOR2 ? 3 : 0;
+                bits |= t << (j << 1);
+            }
+            packed[k] = bits;
         }
-        wram_bank(WB_DG_CACHE); m->tiles[i] = bits; wram_bank(1);
+        wram_bank(WB_DG_CACHE); memcpy(m->tiles + i, packed, sizeof packed); wram_bank(1);
     }
     wram_bank(WB_DG_CACHE);
     memcpy(m->actors, mon, sizeof mon); m->roll = rng; m->clue_seen = boss_clue_seen; m->visited = 1;
     wram_bank(1);
 }
 static void floor_restore(void){
-    DgFloorMemory *m; UINT16 i, cell; UINT8 j, bits, old, t;
+    DgFloorMemory *m; UINT16 i, cell; UINT8 j, k, bits, old, t, packed[8];
     wram_bank(1); if(!memory_ok()) return;
     wram_bank(WB_DG_CACHE); m = &DG_MEMORY[depth - 1]; dg_revisit = m->visited;
     if(dg_revisit){ memcpy(mon, m->actors, sizeof mon); rng = m->roll; boss_clue_seen = m->clue_seen; }
     wram_bank(1);
-    if(dg_revisit) for(i = 0; i < 256; i++){
-        wram_bank(WB_DG_CACHE); bits = m->tiles[i]; wram_bank(1);
-        for(j = 0; j < 4; j++, bits >>= 2){
-            cell = (i << 2) + j; old = dmap[cell]; t = bits & 3;
-            if(t == 1){ if(old == D_CHEST) dmap[cell] = D_OPEN; else if(old == D_CAGE) dmap[cell] = D_FREED; }
-            else if(old == D_POTION && t >= 2) dmap[cell] = t == 2 ? D_FLOOR : D_FLOOR2;
+    if(dg_revisit) for(i = 0; i < 256; i += 8){
+        wram_bank(WB_DG_CACHE); memcpy(packed, m->tiles + i, sizeof packed); wram_bank(1);
+        for(k = 0; k < 8; k++){
+            bits = packed[k];
+            for(j = 0; j < 4; j++, bits >>= 2){
+                cell = ((i + k) << 2) + j; old = dmap[cell]; t = bits & 3;
+                if(t == 1){ if(old == D_CHEST) dmap[cell] = D_OPEN; else if(old == D_CAGE) dmap[cell] = D_FREED; }
+                else if(old == D_POTION && t >= 2) dmap[cell] = t == 2 ? D_FLOOR : D_FLOOR2;
+            }
         }
     }
-    if(dg_arrive && dn_x != 255){ bx = ((UINT16)dn_x << 4) + 8; by = ((UINT16)dn_y << 4) + 12; }
+    if(dg_arrive == DG_UP && dn_x != 255){ bx = ((UINT16)dn_x << 4) + 8; by = ((UINT16)dn_y << 4) + 12; }
+    else if(dg_arrive == DG_DOWN2 || dg_arrive == DG_UP2){
+        UINT8 target = dg_arrive == DG_DOWN2 ? D_SHUP : D_SHORT;
+        for(i = 0; i < DW * DW; i++) if(dmap[i] == target){
+            bx = ((i & 31u) << 4) + 8; by = ((i >> 5) << 4) + 12; break;
+        }
+    }
 }
 UINT8 dg_travel(UINT8 result) BANKED {
     wram_bank(1);
-    if(!memory_ok() || (result != DG_DOWN && result != DG_UP)) return 0;
-    if((result == DG_DOWN && depth >= floors) || (result == DG_UP && depth <= 1)) return 0;
+    if(!memory_ok()) return 0;
+    switch(result){
+        case DG_DOWN: if(depth >= floors) return 0; break;
+        case DG_UP: if(depth <= 1) return 0; break;
+        case DG_DOWN2: if(!has_short(depth)) return 0; break;
+        case DG_UP2: if(depth <= 3 || !has_short(depth - 2)) return 0; break;
+        default: return 0;
+    }
     dg_floor_left();
-    if(result == DG_UP){ depth--; dg_arrive = 1; } else { depth++; dg_arrive = 0; }
+    dg_arrive = result;
+    if(result == DG_UP) depth--;
+    else if(result == DG_UP2) depth -= 2;
+    else if(result == DG_DOWN2) depth += 2;
+    else depth++;
     return 1;
 }
 UINT8 dg_stair_step(UINT8 tile, UINT8 *was_on) BANKED {
-    if(tile != D_DOWN && tile != D_UP){ *was_on = 0; return 0; }
+    if(tile != D_DOWN && tile != D_UP && tile != D_SHORT && tile != D_SHUP){ *was_on = 0; return 0; }
     if(*was_on) return 0;
+    if(tile == D_SHORT) return memory_ok() && has_short(depth) ? DG_DOWN2 : 0;
+    if(tile == D_SHUP) return memory_ok() && depth > 3 && has_short(depth - 2) ? DG_UP2 : 0;
     if(tile == D_DOWN) return DG_DOWN;
     return !hell && !pit && depth > 1 ? DG_UP : DG_EXIT;
 }
@@ -202,6 +261,7 @@ void dg_make_floor(void) BANKED {
         memset(m, 0, sizeof *m); m->kind = K_QUEEN; m->alive = 1; m->x = ((UINT16)qx << 4) + 8; m->y = ((UINT16)qy << 4) + 8;
         m->hp = sv.zone >= 8 ? 250 : 40 + sv.zone * 25;
     }
+    stairs_extra();
     floor_restore();
 }
 

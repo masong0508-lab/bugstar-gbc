@@ -26,7 +26,7 @@
 #define VIEW_H    9
 #define BUG_SX    80               /* the screen spot the camera keeps the bug's feet near */
 #define BUG_SY    72
-#define MON_TILE0 64               /* monster sprite tiles live in VRAM bank 1 from here */
+#define MON_TILE0 68               /* 66 BG tiles; even base for 8x16 monsters in VRAM bank 1 */
 #define OAM_BITE  0                /* 0,1: the bite flash. 4..14: the bug. 16..39: monsters */
 #define OAM_MON0  16
 
