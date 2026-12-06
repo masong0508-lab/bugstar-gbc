@@ -362,18 +362,49 @@ class Campaign:
         assert self.get("_dg_revisit") == 0, "Portal-first ascent reused an earlier trip"
         self.stair(4, 3)
         assert self.get("_dg_revisit") == 1
+
+        # Find the deterministic optional shortcut on B2..B4. Keep the
+        # original seed and ordinary-stair scenarios, and exercise the
+        # same retail instructions through both shortcut endpoints.
+        self.stair(5, 2)
+        for source_depth in range(2, 5):
+            if 11 in self.dmap():  # D_SHORT
+                break
+            if source_depth < 4:
+                self.stair(4, source_depth + 1)
+        else:
+            raise AssertionError("Controlled seed has no campaign shortcut")
+        source_cell = self.dmap().index(11)
+        self.quiet_on_entry = True
+        self.stair(11, source_depth + 2)
+        assert self.dmap()[(self.get("_dg_by", 2)-2)//16*32+self.get("_dg_bx",2)//16] == 12
+        self.boy.screen.image.save(self.out / "shortcut-up-arrival.png")
+        count = len(self.entries)
+        self.tick(32)
+        assert len(self.entries) == count, "Shortcut bounced on arrival"
+        gold = self.sv("gold")
+        self.quiet_on_entry = True
+        self.stair(12, source_depth)
+        assert self.get("_dg_revisit") == 1
+        assert (self.get("_dg_by",2)-2)//16*32+self.get("_dg_bx",2)//16 == source_cell
+        assert self.sv("gold") == gold, "Return repeated a floor reward"
+        self.boy.screen.image.save(self.out / "shortcut-down-return.png")
+        count = len(self.entries)
+        self.tick(32)
+        assert len(self.entries) == count, "Return shortcut bounced"
         self.canaries()
         assert len(self.events) == len(set(self.events)), "Floor intro repeated during an expedition"
         result = {"frames": self.frames, "expeditions": self.trips,
                   "floor_entries": len(self.entries), "exact_restores": self.restores,
                   "floor_intro_calls": len(self.events), "evidence_calls": self.clues,
+                  "shortcut_source_depth": source_depth, "shortcut_round_trips": 1,
                   "entries": self.entries, "captions": self.captions,
                   "calls": self.calls}
         (self.out / "emulator-results.json").write_text(json.dumps(result, indent=2) + "\n")
         print(f"Real GBC campaign PASS: {self.frames} frames, {self.trips} expeditions, "
               f"{len(self.entries)} floor entries, {self.restores} exact map/actor/RNG/clue restores")
         print("Real bites/rewards, six floors, queen guidance, no-bounce stairs, save/guide menus, "
-              "exit/faint/title/portal resets, first-portal ascent and bank-3 canaries PASS")
+              "exit/faint/title/portal resets, first-portal ascent, paired shortcuts and bank-3 canaries PASS")
 
 
 def main():

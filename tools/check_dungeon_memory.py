@@ -317,7 +317,7 @@ static void shortcut_pairs(void){
     hell=1; CHECK(!dg_travel(DG_UP2));
     hell=0; pit=1; CHECK(!dg_travel(DG_UP2));
     canaries();
-    printf("Paired shortcut travel, exact restoration and batched bank budget: %u pairs, %u non-shortcut floors PASS\\n",pairs,skipped);
+    printf("Paired shortcut travel, exact restoration and batched bank budget: %u pairs, %u non-shortcut floors PASS\n",pairs,skipped);
 }
 int main(void){
     memset(banks,0xA7,sizeof banks);
