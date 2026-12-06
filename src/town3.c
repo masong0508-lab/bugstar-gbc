@@ -44,12 +44,24 @@ static UINT8 rnd(void){ rs ^= rs << 7; rs ^= rs >> 9; rs ^= rs << 8; return (UIN
 static void seed_rs(UINT16 th){ rs = (UINT16)frames32() ^ ((UINT16)DIV_REG << 8) ^ th; if(!rs) rs = 1; }
 
 /* ---------------------------------------------------------------- the bounty office */
-static const char *const jv[9] = { "", "SQUASH ", "CATCH ", "PAT ", "FREE ", "MINE ", "SHOOT ", "GO ", "WIN " };
-static const char *const jo[9] = { "", "MONSTERS", "FISH", "ANIMALS", "BUG FRIENDS", "ORES", "PIRATES", "FLOORS DEEPER", "RACES" };
+static const char *const jv[11] = { "", "SQUASH ", "CATCH ", "PAT ", "FREE ", "MINE ", "SHOOT ", "GO ", "WIN ", "VISIT ", "RECOVER " };
+static const char *const jo[11] = { "", "MONSTERS", "FISH", "ANIMALS", "BUG FRIENDS", "ORES", "PIRATES", "FLOORS DEEPER", "RACES", "NEW STARS", "DATA CORES" };
+/* Count all 256 landing flags in 16 bits; 256 must not wrap to zero.
+   Fixed three-stage byte popcount, with no additional table or save RAM. */
+static UINT16 bj_seen(void){
+    UINT8 i,b; UINT16 n=0;
+    for(i=0;i<32;i++){
+        b=ex.seen[i]; b=(UINT8)(b-((b>>1)&0x55));
+        b=(UINT8)((b&0x33)+((b>>2)&0x33));
+        n+=(b+(b>>4))&15;
+    }
+    return n;
+}
 static UINT16 cnt(UINT8 t, const XA *x){                          /* the counter a job type watches */
     switch(t){
         case 1: return EX_KILLS;   case 2: return EX_FISHN;     case 3: return x->petn;       case 4: return sv.friends;
-        case 5: return xtra_ore(); case 6: return sv.el.kills;   case 7: return sv.deepest;    default: return x->race;
+        case 5: return xtra_ore(); case 6: return sv.el.kills;   case 7: return sv.deepest;    case 8: return x->race;
+        case 9: return bj_seen(); case 10: return sv.cores; default: return 0;
     }
 }
 static UINT16 w16(const UINT8 *p){ return p[0] | ((UINT16)p[1] << 8); }
@@ -58,7 +70,7 @@ static UINT16 w16(const UINT8 *p){ return p[0] | ((UINT16)p[1] << 8); }
    crosses 65535. The other counters do not wrap during a playable contract. */
 static UINT8 bj_done(const XA *x){
     UINT16 now, base;
-    if(!x->bt) return 0;
+    if(!x->bt || x->bt>10 || !x->bn) return 0;
     now = cnt(x->bt, x); base = w16(x->bq);
     if(now < base && x->bt != 1 && x->bt != 5 && x->bt != 6) return 0;
     return (UINT16)(now - base) >= x->bn;
@@ -81,39 +93,58 @@ static UINT8 bj_ok(UINT8 t, UINT8 tier, const XA *x){            /* can this job
     if(t == 4) return sv.friends < 245;
     if(t == 7) return sv.deepest < 88;
     if(t == 8) return tier >= 2 && x->race < 250;
-    return 1;
+    if(t == 9) return bj_seen() < 256u;
+    if(t == 10) return sv.cores < 8;
+    return t>=1 && t<=8;
 }
-/* Every town offers three distinct achievable contracts. At least the
-   kill, mining and pirate counters are always eligible, even near caps. */
+/* Browse every eligible contract in a deterministic rotation. Kills,
+   mining and pirates remain eligible even after finite goals are capped. */
+static UINT8 bj_offer_count(UINT8 tier,const XA *x){
+    UINT8 t,n=0;
+    for(t=1;t<=10;t++) if(bj_ok(t,tier,x)) n++;
+    return n;
+}
 static UINT8 bj_offer_type(UINT16 r, UINT8 offer, UINT8 tier, const XA *x){
-    UINT8 t = 1 + (UINT8)(r & 7);
-    while(!bj_ok(t, tier, x)) t = t % 8 + 1;
+    UINT8 t = 1 + (UINT8)(r % 10);
+    while(!bj_ok(t, tier, x)) t = t % 10 + 1;
     while(offer--){
-        do { t = t % 8 + 1; } while(!bj_ok(t, tier, x));
+        do { t = t % 10 + 1; } while(!bj_ok(t, tier, x));
     }
     return t;
 }
+static UINT8 bj_need(UINT8 t,UINT16 r){
+    static const UINT8 base[11] = { 0, 5, 3, 3, 1, 4, 3, 2, 1, 2, 1 };
+    UINT8 n;
+    if(!t || t>10) return 0;
+    n = base[t] + (t == 4 || t == 7 || t == 8 || t == 10 ? 0 : (UINT8)((r >> 4) & 3)) + (t == 1 ? sv.level / 5 : 0);
+    if(t == 7) n = 1 + (UINT8)((r >> 4) & 3);
+    if(t == 9){ UINT16 left=256u-bj_seen(); if(n>left) n=(UINT8)left; }
+    if(t == 10 && sv.cores>=8) n=0;
+    return n;
+}
 static void bounty(UINT8 tier, UINT16 th){
-    XA x; char l1[24], w[20], b[24], *d; const char *m = 0; UINT8 t, n, have, offer = 0, mp = TXT_GREY; UINT16 pay;
-    static const UINT8 base[9] = { 0, 5, 3, 3, 1, 4, 3, 2, 1 };
+    XA x; char l1[24], w[20], b[24], *d; const char *m = 0; UINT8 t, n, have, total=3, offer = 0, mp = TXT_GREY; UINT16 pay;
     w[0] = 0;
     for(;;){
         xa_get(&x);
+        if(x.bt>10 || (x.bt && !x.bn)){ x.bt=0; xa_put(&x); }
         if(x.bt && bj_done(&x)){ UINT16 g = bj_pay(&x); xa_put(&x); d = u16s(scat(w, "WIRED "), g); scat(d, "G. BEEP."); m = "JOB DONE!"; mp = TXT_GOLD; sfx(SFX_QUEST); }
         have = x.bt; pay = w16(x.bg);
         if(have){ t = x.bt; n = x.bn; }
         else {                                                      /* the job on offer: the same for this town until you take it */
             UINT16 r = th ^ ((UINT16)x.bdone * 0x3D5u); r ^= r >> 6; r *= 0x2D3Bu; r ^= r >> 5;
+            total=bj_offer_count(tier,&x); if(offer>=total) offer=0;
             t = bj_offer_type(r, offer, tier, &x);
             r ^= (UINT16)offer * 0x9E37u;
-            n = base[t] + (t == 4 || t == 7 || t == 8 ? 0 : (UINT8)((r >> 4) & 3)) + (t == 1 ? sv.level / 5 : 0);
-            if(t == 7) n = 1 + (UINT8)((r >> 4) & 3);
-            pay = 30 + 6 * (UINT16)sv.level + 9 * (UINT16)n + (t == 8 ? 40 : 0) + (t == 7 ? 20 * (UINT16)n : 0); pay = LUCKY(pay);
+            n=bj_need(t,r);
+            pay = 30 + 6 * (UINT16)sv.level + 9 * (UINT16)n + (t == 8 ? 40 : 0) + (t == 7 ? 20 * (UINT16)n : 0);
+            if(t==9) pay+=45u*n; else if(t==10) pay+=100u*n;
+            pay = LUCKY(pay);
         }
         d = u16s(scat(l1, jv[t]), n); d = scat(d, " "); scat(d, jo[t]);
         page("BOUNTY OFFICE");
         line(4, have ? "YOUR JOB:" : "THE CLERK OFFERS:", TXT_GREY);
-        if(!have){ d = u16s(scat(b, "OFFER "), offer + 1); scat(d, "/3  < >"); line(5, b, TXT_GREY); }
+        if(!have){ d = u16s(scat(b, "OFFER "), offer + 1); d=u16s(scat(d,"/"),total); scat(d, "  < >"); line(5, b, TXT_GREY); }
         line(6, l1, TXT_WHITE);
         if(have){
             UINT16 so = cnt(t, &x), bs = w16(x.bq);
@@ -124,6 +155,8 @@ static void bounty(UINT8 tier, UINT16 th){
         d = u16s(scat(b, "PAYS "), pay); scat(d, "G AND FAME"); line(9, b, TXT_GOLD);
         d = u16s(scat(b, "DONE BEFORE: "), x.bdone); *d = 0; line(11, b, TXT_GREY);
         line(13, m ? m : "PAID WHEN DONE", m ? mp : TXT_GREY);
+        if(!m && t==9) line(14,"LAND SOMEWHERE NEW",TXT_GREY);
+        if(!m && t==10) line(14,"BEAT A NEW QUEEN",TXT_GREY);
         if(m && w[0]) line(14, w, TXT_GOLD);
         line(16, have ? "SEL: DROP  B: BACK" : "A: TAKE  B: BACK", TXT_GREY);
         m = 0; mp = TXT_GREY; w[0] = 0; l1[0] = 0;
@@ -131,7 +164,7 @@ static void bounty(UINT8 tier, UINT16 th){
             wait_vbl_done(); input_poll();
             if(HIT(J_B) || HIT(J_START)) return;
             if(!have && (HIT(J_LEFT) || HIT(J_RIGHT))){
-                offer = HIT(J_RIGHT) ? (offer == 2 ? 0 : offer + 1) : (offer ? offer - 1 : 2);
+                offer = HIT(J_RIGHT) ? (offer + 1 >= total ? 0 : offer + 1) : (offer ? offer - 1 : total - 1);
                 sfx(SFX_MOVE); break;
             }
             if(HIT(J_A) && !have){

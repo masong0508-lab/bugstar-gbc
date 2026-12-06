@@ -21,7 +21,7 @@ typedef struct {
     UINT8  chk;
     UINT8  ok;                    /* 0xB6 once the fields below are set up (older saves had nothing here: zeroed on first load) */
     UINT8  p_star, p_floor;       /* PORTAL spell: the world and the dungeon floor the door will take you back to (floor 0: none) */
-    UINT8  bt, bn;                /* BOUNTY OFFICE: kind of job (0 none), how many to do */
+    UINT8  bt, bn;                /* BOUNTY: 0 none, 1..8 original, 9 new stars, 10 data cores; same saved bytes */
     UINT8  bq[2], bg[2];          /* ... the counter when you took it (16 bit), and the pay (16 bit) */
     UINT8  bdone;                 /* ... jobs finished */
     UINT32 gos;                   /* CANTINA: a bit per rumour heard */
