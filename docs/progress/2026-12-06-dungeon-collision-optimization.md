@@ -1,0 +1,5 @@
+# Dungeon collision work reduction
+
+Based on the green GBC bounty release b54b549736fc2d5dff90dc637841b29a9562c625. Player, monster and ladybug movement share the existing four-corner feet-box collision rule. Resolve the two map rows and two columns once, reject out-of-map coordinates, and read each distinct tile at most once. A passable single-metatile box needs one map and solidity lookup instead of four. Multi-tile boxes retain the same checks and short-circuit behavior. No changed art, map, physics radius, enemy speed, save data or fixed RAM.
+
+A local C fixture using the old and proposed functions passed ASan/UBSan for 3,331,548 coordinate/radius/map combinations, including 16-bit underflow and outer boundaries. There are 239,616 valid single-metatile placements across the three real radii (3, 5, 12); this is a work-count observation, not a measured FPS increase. The production-code regression now repeats those checks in the existing dungeon memory test with bank canaries. ROM bank/stack gate and emulator tests remain required on the new commit.

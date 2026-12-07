@@ -319,9 +319,32 @@ static void shortcut_pairs(void){
     canaries();
     printf("Paired shortcut travel, exact restoration and batched bank budget: %u pairs, %u non-shortcut floors PASS\n",pairs,skipped);
 }
+/* Independent pre-optimization four-corner reference. The new fixture
+   exercises actual production blocked() and its complete tile table. */
+static UINT8 legacy_blocked(UINT16 x,UINT16 y,UINT8 r){
+    return solid_mt(ground_at(x-r,y-3)) || solid_mt(ground_at(x+r-1,y-3)) ||
+           solid_mt(ground_at(x-r,y)) || solid_mt(ground_at(x+r-1,y));
+}
+static void collision_parity(void){
+    unsigned n=0,same=0;
+    const UINT8 rad[]={3,5,12};
+    wram_bank(1);
+    for(unsigned pat=0;pat<4;pat++){
+        for(unsigned i=0;i<DW*DW;i++) dmap[i]=pat==0?0:pat==1?2:(i*(pat+7)+(i>>5))%DG_NMT;
+        for(unsigned r=0;r<3;r++) for(int y=-2;y<=514;y++) for(int x=-12;x<=524;x++){
+            CHECK(blocked((UINT16)x,(UINT16)y,rad[r])==legacy_blocked((UINT16)x,(UINT16)y,rad[r]));
+            n++;
+        }
+    }
+    for(unsigned r=0;r<3;r++)for(int y=3;y<512;y++)for(int x=rad[r];x<=512-rad[r];x++)
+        if(((x-rad[r])>>4)==((x+rad[r]-1)>>4)&&((y-3)>>4)==(y>>4))same++;
+    CHECK(n==3331548u && same==239616u);
+    canaries();
+    printf("Collision parity: %u boxes, %u valid single-metatile placements PASS\n",n,same);
+}
 int main(void){
     memset(banks,0xA7,sizeof banks);
-    two_chests();potions();split_children();six_floors();one_time_events();queen_and_cage();lifetime_and_modes();shortcut_pairs();
+    two_chests();potions();split_children();six_floors();one_time_events();queen_and_cage();lifetime_and_modes();shortcut_pairs();collision_parity();
     printf("GBC dungeon memory: real bank arrays, six 420-byte records and %u bank switches PASS\n",bank_switches);
     return 0;
 }

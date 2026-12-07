@@ -198,7 +198,19 @@ static void redraw(void){ if(sys_gfx_lost){ enter_gfx(); return; } SCX_REG = (UI
 
 /* ------------------------------------------------------------ moving and fighting */
 static UINT8 blocked(UINT16 x, UINT16 y, UINT8 r){                 /* a box 2r wide and 4 tall at the feet */
-    return solid_mt(ground_at(x - r, y - 3)) || solid_mt(ground_at(x + r - 1, y - 3)) || solid_mt(ground_at(x - r, y)) || solid_mt(ground_at(x + r - 1, y));
+    UINT16 l=(UINT16)(x-r), rr=(UINT16)(x+r-1), t=(UINT16)(y-3), row, bot;
+    UINT8 a,b;
+    /* Outside the map is solid, including unsigned coordinate underflow.
+       Resolve shared rows/columns once; small feet often touch just one
+       metatile. Keep the original four-corner collision rule exactly. */
+    if((l|rr|t|y)>=DW*16) return 1;
+    a=(UINT8)(((UINT8)(l>>1))>>3); b=(UINT8)(((UINT8)(rr>>1))>>3);
+    row=(UINT16)((t&0x1F0)<<1); bot=(UINT16)((y&0x1F0)<<1);
+    if(solid_mt(dmap[row+a])) return 1;
+    if(a!=b && solid_mt(dmap[row+b])) return 1;
+    if(row==bot) return 0;
+    if(solid_mt(dmap[bot+a])) return 1;
+    return a!=b && solid_mt(dmap[bot+b]);
 }
 static void hurt(UINT8 n, INT8 kx, INT8 ky){
     UINT8 k;
