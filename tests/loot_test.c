@@ -56,6 +56,12 @@ int main(void){
     assert(use(L_NECTAR,msg) && sv.mp==30 && !have(L_NECTAR));
     assert(give(L_NECTAR));sv.mp=40;
     assert(!use(L_NECTAR,msg) && have(L_NECTAR));
+    sv.rsv2[0]=2;sv.mp=40;
+    assert(!loot_quaff(msg) && sv.rsv2[0]==2);
+    assert(give(L_MANA));sv.mp=2;assert(loot_quaff(msg) && sv.mp==40 && have(L_MPOT)==1 && have(L_MANA));
+    sv.mp=21;assert(loot_quaff(msg) && sv.mp==40 && have(L_MPOT)==1 && !have(L_MANA));
+    sv.mp=17;menu(0,J_DOWN,J_A);assert(!have(L_MPOT) && sv.mp==40);
+    sv.hp=80;assert(loot_eat(msg) && sv.hp==100 && !have(L_NECTAR));
     sv.gift=6;sv.hp=1;sv.potions=2;hp_calls=mp_calls=0;
     assert(loot_auto() && sv.hp==63 && sv.potions==1);
     assert(hp_calls==1 && !mp_calls);
@@ -72,6 +78,12 @@ int main(void){
     *slot(L_GEAR)=99;sv.gold=0;menu(2,J_SELECT,J_LEFT);
     assert(have(L_GEAR)==99 && !sv.gold && strstr(rows[4],"243"));
     menu(2,J_A,J_B);assert(have(L_GEAR)==98 && sv.gold==243);
+    sv.gold=0xffffffffUL;menu(2,J_A,J_B);
+    assert(sv.gold==0xffffffffUL && have(L_GEAR)==98 && strstr(rows[14],"GOLD LIMIT"));
+    assert(strstr(rows[1],"4294967295"));
+    for(UINT8 item=0;item<12;item++)assert(give(item));
+    menu(0,J_RIGHT,J_B);assert(strstr(rows[13],"ARMOR: HITS -3"));
+    menu(0,J_RIGHT,J_LEFT);assert(strstr(rows[13],"WEAPON: BITE +3"));
     cur_slot=0;sv.seed=777;ensure();assert(have(W0) && !have(L_MANA) && !have(L_GEAR));
     puts("Slot isolation, healing, full-price labels, sales and undo PASS");
 }

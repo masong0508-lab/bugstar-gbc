@@ -36,8 +36,11 @@ def _player(rom, out_dir, primary, shared, barrier, messages):
         both_ready = False
         last = ""
         for t in range(1800):
-            # The fixed ROM diagnostic uses A=MASTER, B=GUEST.
+            # Synchronize once after boot while both ROMs still wait for a
+            # role. A fast emulator must not clock bytes during peer boot.
+            # No frame barriers after the serial transfer starts.
             if t == 80:
+                barrier.wait(timeout=20)
                 pyboy.button("a" if primary else "b", 6)
             # After a dozen packet transmissions (12 bytes at 60 Hz),
             # confirm player readiness and leave the link running.

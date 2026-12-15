@@ -140,15 +140,17 @@ static const char s_thanks[] = "THANK YOU!";
 static void shop_draw(UINT8 cur, const char *msg){
     UINT8 i, it = s_first + cur, lv, r = 4 + s_n; char b[24], *d;
     txt_win(1);
-    d = scat(b, s_mode ? "YARD  GOLD " : "SHOP  GOLD "); d = u32s(d, sv.gold > 999999999UL ? 999999999UL : sv.gold); pad(d, b, 18); txt_line(1, 1, b, 18); txt_color(1, 1, 18, 1, TXT_GOLD);
+    d = scat(b, s_mode ? "YARD G " : "SHOP G "); d = u32s(d, sv.gold); pad(d, b, 18); txt_line(1, 1, b, 18); txt_color(1, 1, 18, 1, TXT_GOLD);
     txt_line(1, 2, s_ask ? "A: YES   B: NO" : "A:BUY S:SELL >GEAR", 18); txt_color(1, 2, 18, 1, s_ask ? TXT_GOLD : TXT_GREY);   /* what the buttons do, like the GBA's footer */
     for(i = 0; i < s_n; i++){
+        UINT16 cost;
         it = s_first + i; lv = it_lv(it);
+        cost = lv < it_max(it) ? s_price(it, lv) : 0;
         d = scat(b, i == cur ? S_CURSOR : " "); d = scat(d, it_name[it]); d = pad(d, b, 8);
-        if(is_con(it)){ d = scat(d, "x"); d = u16s(d, lv); d = pad(d, b, 13); if(lv >= it_max(it)) scat(d, "FULL"); else num(d, "", s_price(it, 0), ""); }
-        else { d = pips(d, lv, SHOP_MAXLV); if(lv < SHOP_MAXLV) num(d, "", s_price(it, lv), ""); else scat(d, "MAX"); }
+        if(is_con(it)){ d = scat(d, "x"); d = u16s(d, lv); d = pad(d, b, 13); if(lv >= it_max(it)) scat(d, "FULL"); else num(d, "", cost, ""); }
+        else { d = pips(d, lv, SHOP_MAXLV); if(lv < SHOP_MAXLV) num(d, "", cost, ""); else scat(d, "MAX"); }
         txt_line(1, 3 + i, b, 18); txt_color(1, 3 + i, 18, 1, i == cur ? TXT_GOLD : TXT_WHITE);
-        if(lv < it_max(it)){ if(sv.gold < s_price(it, lv)) txt_color(14, 3 + i, 5, 1, TXT_RED); }   /* a price you cannot pay is red */
+        if(lv < it_max(it)){ if(sv.gold < cost) txt_color(14, 3 + i, 5, 1, TXT_RED); }   /* a price you cannot pay is red */
     }
     it = s_first + cur;
     txt_line(1, r, it_what[it], 18); txt_color(1, r, 18, 1, TXT_WHITE);
@@ -174,8 +176,8 @@ static UINT8 shop_sure(UINT8 cur){                              /* a big buy ask
     s_ask = 1; shop_draw(cur, 0); sfx(SFX_MOVE);
     for(;;){
         wait_vbl_done(); input_poll();
-        if(HIT(J_A)){ yes = 1; break; }
         if(HIT(J_B) || HIT(J_START)) break;
+        if(HIT(J_A)){ yes = 1; break; }
     }
     s_ask = 0; return yes;
 }
@@ -188,18 +190,19 @@ void shop_run(UINT8 mode) BANKED {                              /* mode 1 = a st
     shop_draw(cur, msg); txt_soft_end(); move_win(7, 144 - h * 8); SHOW_WIN;
     for(;;){
         wait_vbl_done(); input_poll();
-        if(HITR(J_UP))   { cur = cur ? cur - 1 : s_n - 1; msg = 0; sfx(SFX_MOVE); shop_draw(cur, msg); }
-        if(HITR(J_DOWN)) { cur = cur < s_n - 1 ? cur + 1 : 0; msg = 0; sfx(SFX_MOVE); shop_draw(cur, msg); }
         if(HIT(J_B) || HIT(J_START)) break;
-        if(HIT(J_SELECT)){ loot_run(mode ? 2 : 1); txt_win(1); txt_soft(); txt_box(0, 0, 20, h); txt_win(0); msg = 0; shop_draw(cur, msg); txt_soft_end(); move_win(7, 144 - h * 8); SHOW_WIN; }
-        if(HITR(J_RIGHT)){ loot_run(3); txt_win(1); txt_soft(); txt_box(0, 0, 20, h); txt_win(0); msg = 0; shop_draw(cur, msg); txt_soft_end(); move_win(7, 144 - h * 8); SHOW_WIN; }
-        if(HIT(J_A)){
+        if(HITR(J_UP))   { cur = cur ? cur - 1 : s_n - 1; msg = 0; sfx(SFX_MOVE); shop_draw(cur, msg); }
+        else if(HITR(J_DOWN)) { cur = cur < s_n - 1 ? cur + 1 : 0; msg = 0; sfx(SFX_MOVE); shop_draw(cur, msg); }
+        else if(HIT(J_SELECT)){ loot_run(mode ? 2 : 1); txt_win(1); txt_soft(); txt_box(0, 0, 20, h); txt_win(0); msg = 0; shop_draw(cur, msg); txt_soft_end(); move_win(7, 144 - h * 8); SHOW_WIN; }
+        else if(HITR(J_RIGHT)){ loot_run(3); txt_win(1); txt_soft(); txt_box(0, 0, 20, h); txt_win(0); msg = 0; shop_draw(cur, msg); txt_soft_end(); move_win(7, 144 - h * 8); SHOW_WIN; }
+        else if(HIT(J_A)){
             UINT8 it = s_first + cur, lv = it_lv(it), mx = it_max(it);
+            UINT16 cost = lv < mx ? s_price(it, lv) : 0;
             if(lv >= mx){ msg = is_con(it) ? "POCKETS FULL!" : "ALREADY THE BEST!"; sfx(SFX_BACK); }
-            else if(sv.gold < s_price(it, lv)){ msg = "NOT ENOUGH GOLD"; sfx(SFX_BACK); }
-            else if(s_price(it, lv) >= 60 && (UINT32)s_price(it, lv) * 2 > sv.gold && !shop_sure(cur)){ msg = "MAYBE LATER"; sfx(SFX_BACK); }
+            else if(sv.gold < cost){ msg = "NOT ENOUGH GOLD"; sfx(SFX_BACK); }
+            else if(cost >= 60 && (UINT32)cost * 2 > sv.gold && !shop_sure(cur)){ msg = "MAYBE LATER"; sfx(SFX_BACK); }
             else {
-                sv.gold -= s_price(it, lv); msg = s_thanks; sfx(SFX_CASH);
+                sv.gold -= cost; msg = s_thanks; sfx(SFX_CASH);
                 if(is_con(it)) (*con_ptr(it))++; else sv.up[it_up[it]]++;
                 if(it == I_SHIELD) sv.mp = hud_mpmax(sv.level);
             }
