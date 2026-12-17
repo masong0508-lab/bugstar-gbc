@@ -4,7 +4,7 @@
 #include "bug.h"
 /* The big preview in the bug creator: the bug at double size (smoothed with the EPX rule) drawn with background tiles,
    12 x 10 tiles at map (BIG_X, BIG_Y). Tiles live in VRAM bank 1 (set 0 = tiles 0..119, set 1 = 120..239: the two walking poses).
-   The pixels are turned into tiles a row at a time (big_step, once a frame), so the creator never stalls.
+   The pixels are turned into tiles two at a time (big_step, between input polls), so the creator never stalls.
    Palettes: BG 4..7 are the bug's four palettes, BG 2 the one for tiles where the face meets a hat or horn; colour 0 of all of them is the stage. */
 #define BIG_X 1
 #define BIG_Y 2

@@ -14,7 +14,7 @@
 
 static const UINT8 zrow[BUG_BW];
 static const BugLook *b_look;
-static UINT8 b_hc, b_set, b_row, b_active, b_ready;
+static UINT8 b_hc, b_set, b_row, b_col, b_active, b_ready;
 
 void big_colors(const BugLook *l, UINT16 stage) BANKED {
     UINT16 p[16]; palette_color_t q[4]; UINT8 k;
@@ -24,20 +24,20 @@ void big_colors(const BugLook *l, UINT16 stage) BANKED {
 }
 
 void big_start(const BugLook *l) BANKED {
-    b_look = l; b_hc = bug_hc(l); b_set = 0; b_row = 0; b_active = 1; b_ready = 0;
+    b_look = l; b_hc = bug_hc(l); b_set = 0; b_row = 0; b_col = 0; b_active = 1; b_ready = 0;
     bug_canvas(l, 0);
 }
 UINT8 big_ready(void) BANKED { return b_ready; }
 
-static void render_row(UINT8 set, UINT8 ty){
-    UINT8 tx, nw = (b_hc + 1) * 2, sx, sy, x, y, P, A, B, C, D, a, m, r, k, pal, lo, hi, o[64];
+static void render_tiles(UINT8 set, UINT8 ty, UINT8 first, UINT8 end){
+    UINT8 tx, sx, sy, x, y, P, A, B, C, D, a, m, r, k, pal, lo, hi, o[64];
     const UINT8 *r0, *r1, *r2;
-    for(tx = 0; tx < nw; tx++){
+    for(tx = first; tx < end; tx++){
         m = 0;
         for(sy = 0; sy < 4; sy++){
             y = ty * 4 + sy;
             r1 = y < BUG_BH ? bpx + (UINT16)y * BUG_BW : zrow;
-            r0 = (y && y - 1 < BUG_BH) ? r1 - BUG_BW : zrow;
+            r0 = (y && y - 1 < BUG_BH) ? bpx + (UINT16)(y - 1) * BUG_BW : zrow;
             r2 = y + 1 < BUG_BH ? r1 + BUG_BW : zrow;
             for(sx = 0; sx < 4; sx++){
                 x = tx * 4 + sx;
@@ -67,8 +67,12 @@ static void render_row(UINT8 set, UINT8 ty){
 }
 
 UINT8 big_step(void) BANKED {
+    UINT8 end, width = (b_hc + 1) * 2;
     if(!b_active) return 0;
-    render_row(b_set, b_row);
+    end = b_col + 2;
+    render_tiles(b_set, b_row, b_col, end);
+    if(end < width){ b_col = end; return 1; }
+    b_col = 0;
     if(++b_row >= BIG_TH){
         b_row = 0; b_ready |= 1 << b_set;
         if(b_set == 0){ b_set = 1; bug_canvas(b_look, 1); } else b_active = 0;

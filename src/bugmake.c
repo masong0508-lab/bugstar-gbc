@@ -1,8 +1,8 @@
 #pragma bank 3
 /* The bug creator, version 2. See bugmake.h for the keys. Layout (20 x 18 tiles):
-     row 0        title and START: DONE
+     row 0        title and persistent Start action
      rows 1..12   the stage (x 0..13): the bug at double size (bigbug.c); the tab list and the bug at true size (x 14..19)
-     rows 13..16  four rows of the current tab      row 17  a hint */
+     rows 13..15  three rows of the current tab      rows 16..17  controls and context */
 #include <gb/gb.h>
 #include <gb/cgb.h>
 #include <string.h>
@@ -157,8 +157,7 @@ static void draw_rows(void){
     if(top + N_OPT < n) txt_put(19, Y_OPT + N_OPT - 1, S_ARROW_DN);
 }
 static const char *hint_for(UINT8 id, UINT8 page){
-    if(page == 2) return "START: ALL DONE";
-    if(id < NPART) return page ? "SEL+A: LOCK ROW" : "L/R: CHANGE  B:UNDO";
+    if(id < NPART) return page ? "SEL+A: LOCK ROW" : "L/R: CHANGE PART";
     if(is_col(id)) return page ? "SEL+A: LOCK ROW" : "L/R: BROWSE  A: MIX";
     switch(id){
         case R_MATCH: return page ? "MAKES COLOURS GO" : "L/R: MATCH SHELL";
@@ -169,12 +168,15 @@ static const char *hint_for(UINT8 id, UINT8 page){
     return "L/R: PICK A STAGE";
 }
 static void draw_hint(void){
-    txt_line(0, 17, hint_for(tab_rows[tab][sel], (hint_t >> 7) % 3), 20); txt_color(0, 17, 20, 1, TXT_GREY);
+    txt_line(0, 16, hn ? "SEL: TAB   B: UNDO" : "SEL: TAB   B: BACK", 20);
+    txt_color(0, 16, 20, 1, TXT_GREY);
+    txt_line(0, 17, hint_for(tab_rows[tab][sel], hint_t >> 7), 20); txt_color(0, 17, 20, 1, TXT_GREY);
 }
 static void draw_static(void){
     UINT8 y;
     txt_cls();
     txt_line(0, 0, g_first ? " NEW BUG" : " THE MIRROR", 20); txt_color(0, 0, 20, 1, TXT_GOLD);
+    txt_put(9, 0, g_first ? "START: PLAY" : "START: DONE");
     txt_box(0, 1, 14, 12); txt_color(0, 1, 14, 12, TXT_GOLD);
     for(y = 11; y < 13; y++) txt_line(14, y, "", 6);
     draw_tabs(); draw_rows(); draw_hint();
@@ -241,11 +243,11 @@ static void mixer(UINT16 *c, UINT8 cid){
 
 static UINT8 confirm(void){
     char b[22], *d;
+    clear_opts();
+    d = scat(b, " READY, "); d = scat(d, nm); scat(d, "?"); txt_put(0, Y_OPT + 1, b); txt_color(0, Y_OPT + 1, 20, 1, TXT_GOLD);
+    txt_put(1, Y_OPT + 3, g_first ? "A: PLAY   B: EDIT" : "A: SAVE   B: EDIT");
     for(;;){
-        clear_opts();
-        d = scat(b, " READY, "); d = scat(d, nm); scat(d, "?"); txt_put(0, Y_OPT + 1, b); txt_color(0, Y_OPT + 1, 20, 1, TXT_GOLD);
-        txt_put(1, Y_OPT + 3, "A: YES!   B: BACK");
-        frame();
+        wait_vbl_done(); input_poll();
         if(HIT(J_A) || HIT(J_START)) return 1;
         if(HIT(J_B)) return 0;
     }
@@ -294,8 +296,7 @@ UINT8 bugmake_run(BugLook *look, char *name, UINT8 first) BANKED {
     txt_pal_reset(); draw_static();
     SPRITES_8x16; stars_load(); stars_setup();
     rebuild_now(); big_clear();
-    for(k = 0; k < 200 && big_ready() != 3; k++) big_step();     /* both poses are drawn before the screen comes on */
-    pose = 0; last_r = big_ready(); show_pose();
+    /* Make the editor usable before assembling the two large poses. */
     SHOW_SPRITES; DISPLAY_ON;
     for(;;){
         n = nrows();
@@ -303,7 +304,13 @@ UINT8 bugmake_run(BugLook *look, char *name, UINT8 first) BANKED {
         if(sel >= top + N_OPT) top = sel - N_OPT + 1;
         if(dirty){ dirty = 0; draw_tabs(); draw_rows(); draw_hint(); }
         if(rebuild) rebuild_now(); else if(recolor) recolor_now();
-        frame();
+        wait_vbl_done(); input_poll();
+        if(HIT(J_START)){
+            sel_down = 0; chord = 0;
+            if(confirm()) break;
+            dirty = 1; continue;
+        }
+        big_step(); anim();
         if(((++hint_t) & 127) == 0) draw_hint();
         if(HITR(J_UP)){ sel = sel ? sel - 1 : n - 1; dirty = 1; sfx(SFX_MOVE); }
         if(HITR(J_DOWN)){ sel = (sel + 1) % n; dirty = 1; sfx(SFX_MOVE); }
@@ -326,7 +333,6 @@ UINT8 bugmake_run(BugLook *look, char *name, UINT8 first) BANKED {
         } else rep = 0;
         if(d){ change(id, HELD(J_RIGHT) ? 1 : 0, d == 1); dirty = 1; sfx(SFX_MOVE); }
         else if(HIT(J_A)){ act(id); dirty = 1; }
-        if(HIT(J_START)){ if(confirm()) break; dirty = 1; }
         if(HIT(J_B)){
             if(hn){ hp = (hp + HISTN - 1) % HISTN; hn--; cur = HIST[hp].l; strcpy(nm, HIST[hp].nm); look_i = scheme_i = 255; rebuild = 1; dirty = 1; sfx(SFX_BACK); }
             else { bugspr_hide(); swatch_hide(); txt_pal_reset(); txt_cls(); return 0; }
