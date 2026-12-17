@@ -253,7 +253,7 @@ int main(void){
       CHECK(sm_run(q1) == SYS_RESUME);
       CHECK(sq_wx[0] == SM_WX && stub_wx == 7 && stub_wy == HUD_Y && stub_win == 1 && wmap[0][0] == T_HEART && wrow_is(0, 11, "LV 1"));
       CHECK(sq_snap[0][0][0] == T_BOX_TL && sq_snap[0][0][11] == T_BOX_TR && sq_snap[0][14][0] == T_BOX_BL && sq_snap[0][14][11] == T_BOX_BR);
-      CHECK(sq_is(0, 1, 1, "SYSTEM") && sq_is(0, 3, 2, "RESUME") && sq_is(0, 4, 2, "STATUS") && sq_is(0, 5, 2, "SAVE") && sq_is(0, 6, 2, "OPTIONS") && sq_is(0, 7, 2, "MY BUG") && sq_is(0, 8, 2, "SKILLS") && sq_is(0, 9, 2, "EXTRAS") && sq_is(0, 10, 2, "FEATS") && sq_is(0, 11, 2, "GUIDE") && sq_is(0, 12, 2, "TO TITLE"));
+      CHECK(sq_is(0, 1, 1, "SYSTEM") && sq_is(0, 3, 2, "RESUME") && sq_is(0, 4, 2, "GUIDE") && sq_is(0, 5, 2, "STATUS") && sq_is(0, 6, 2, "SAVE") && sq_is(0, 7, 2, "OPTIONS") && sq_is(0, 8, 2, "MY BUG") && sq_is(0, 9, 2, "SKILLS") && sq_is(0, 10, 2, "EXTRAS") && sq_is(0, 11, 2, "FEATS") && sq_is(0, 12, 2, "TO TITLE"));
       CHECK(sq_snap[0][3][1] == T_CURSOR && sq_snap[0][4][1] == ' ');
       CHECK(sq_is(0, SM_H - 2, 1, "B: PLAY ON"));  /* system help is drawn in the overlay */
       CHECK(wamap[0][0] == TXT_WHITE);
@@ -264,19 +264,19 @@ int main(void){
       static const UINT8 q2b[] = { J_A, 0xFF };                         /* A on RESUME */
       CHECK(sm_run(q2b) == SYS_RESUME);
     }
-    { /* DOWN, A = save; stays open showing SAVED!; cursor moved; then B */
-      static const UINT8 q3[] = { J_DOWN, J_DOWN, J_A, J_B, 0xFF };
+    { /* Three DOWN, A = save; stays open showing SAVED!; cursor moved; then B */
+      static const UINT8 q3[] = { J_DOWN, J_DOWN, J_DOWN, J_A, J_B, 0xFF };
       UINT16 before = 0; Save t; slot_peek(0, &t); before = t.saves;
       sv.level = 17;
       CHECK(sm_run(q3) == SYS_RESUME);
-      CHECK(sq_snap[4][5][1] == T_CURSOR && sq_snap[4][3][1] == ' ');
-      CHECK(sq_is(6, 2, 1, "SAVED!") && sq_is(6, 5, 1, "") && sq_snap[6][5][1] == T_CURSOR);
+      CHECK(sq_snap[6][6][1] == T_CURSOR && sq_snap[6][3][1] == ' ');
+      CHECK(sq_is(8, 2, 1, "SAVED!") && sq_is(8, 5, 1, "") && sq_snap[8][6][1] == T_CURSOR);
       slot_peek(0, &t); CHECK(t.saves == before + 1 && t.level == 17);
     }
-    { /* STATUS: DOWN, A opens the page (a stub here), the menu stays open with the cursor on it, then B */
-      static const UINT8 q3s[] = { J_DOWN, J_A, J_B, 0xFF };
+    { /* STATUS: two DOWN, A opens the page (a stub here), the menu stays open with the cursor on it, then B */
+      static const UINT8 q3s[] = { J_DOWN, J_DOWN, J_A, J_B, 0xFF };
       CHECK(sm_run(q3s) == SYS_RESUME);
-      CHECK(sq_snap[4][4][1] == T_CURSOR && sq_is(4, 4, 2, "STATUS"));
+      CHECK(sq_snap[6][5][1] == T_CURSOR && sq_is(6, 5, 2, "STATUS"));
     }
     { /* cursor wraps both ways and clears the status line */
       static const UINT8 q4[] = { J_UP, J_DOWN, J_DOWN, J_B, 0xFF };
@@ -284,16 +284,16 @@ int main(void){
       CHECK(sq_snap[2][12][1] == T_CURSOR && sq_snap[4][3][1] == T_CURSOR && sq_snap[6][4][1] == T_CURSOR);
     }
     { /* OPTIONS: overlay hides, options page runs (B inside it), repaint hook fires, overlay returns */
-      static const UINT8 q5[] = { J_DOWN, J_DOWN, J_DOWN, J_A, J_B, J_B, 0xFF };
+      static const UINT8 q5[] = { J_DOWN, J_DOWN, J_DOWN, J_DOWN, J_A, J_B, J_B, 0xFF };
       opt.sfx = 1; hud_hide();
       CHECK(sm_run(q5) == SYS_RESUME);
-      CHECK(redraws == 1 && sq_win[8] == 0 /* hidden while the options page polls */ && sq_win[10] == 1 && stub_win == 0);
+      CHECK(redraws == 1 && sq_win[10] == 0 /* hidden while the options page polls */ && sq_win[12] == 1 && stub_win == 0);
     }
     { /* TO TITLE: B cancels the prompt, A confirms, autosave writes the slot */
       static const UINT8 q6[] = { J_UP, J_A, J_B, J_B, 0xFF };
       CHECK(sm_run(q6) == SYS_RESUME);
       CHECK(sq_is(4, 4, 1, "SURE?") && sq_is(4, 5, 1, " A: YES") && sq_is(4, 6, 1, " B: NO"));   /* prompt shows while waiting */
-      CHECK(sq_snap[6][12][1] == T_CURSOR && sq_is(6, 12, 2, "TO TITLE") && sq_is(6, 5, 2, "SAVE"));  /* B cancelled: list restored */
+      CHECK(sq_snap[6][12][1] == T_CURSOR && sq_is(6, 12, 2, "TO TITLE") && sq_is(6, 6, 2, "SAVE"));  /* B cancelled: list restored */
       static const UINT8 q7[] = { J_UP, J_A, J_A, 0xFF };
       Save t; opt.autosave = 1; sv.level = 33; hud_hide();
       CHECK(sm_run(q7) == SYS_TITLE);

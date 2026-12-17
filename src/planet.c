@@ -19,6 +19,7 @@
 #include "hud.h"
 #include "dialog.h"
 #include "sysmenu.h"
+#include "guide.h"
 #include "wram.h"
 #include "menus.h"
 #include "bug.h"
@@ -434,11 +435,11 @@ int planet_run(void) BANKED {                                    /* returns PL_T
     play_reset(sv.secs);
     ship_show(); bugspr_show(BUG_SX - bugspr_w() / 2, BUG_SY - BUGSPR_UP, flip, 0);
     d = scat(msg, "WE LANDED ON "); d = world_name(d, world_seed(sv.star)); d = scat(d, ", A "); d = scat(d, planet_world_name[wk]);
-    d = scat(d, world_freed(sv.star) ? " WORLD. IT IS FREE NOW, THANKS TO YOU." : " WORLD. FIND THE DOOR DOWN TO ITS QUEEN.");
+    d = scat(d, world_freed(sv.star) ? " WORLD. IT IS FREE NOW, THANKS TO YOU." : " WORLD. WALK ON THE DOOR TO ENTER.");
     scat(d, " PRESS A AT THE SHIP TO SAVE OR TAKE OFF.");
     if(!(sv.story & ST_INTRO)){
         sv.story |= ST_INTRO;
-        dlg_say("BOLT", "I'M BOLT. I CAN FLY THIS SHIP, BUT I CAN'T REMEMBER MY LAST VOYAGE. THE QUEENS KEEP EIGHT PIECES OF MY MEMORY BEHIND THE DUNGEON DOORS. LET'S FIND YOUR FRIENDS WHILE WE FIND OUT WHO I WAS.");
+        dlg_say("BOLT", "A: NEXT PAGE\nD-PAD: WALK\nSTART > GUIDE\nI'M BOLT. I CAN FLY THIS SHIP, BUT I CAN'T REMEMBER MY LAST VOYAGE. WALK ON THE DOOR AND BEAT THE QUEEN. LET'S FIND YOUR FRIENDS AND GET MY EIGHT MEMORIES BACK.");
     }
     dlg_say("BOLT", msg);
     weird_land(wv);
@@ -519,6 +520,11 @@ int planet_run(void) BANKED {                                    /* returns PL_T
         if(opt.hints && !note_t && !(tick & 15)){                    /* OPTIONS > HINTS: a gold line says what A will do, once each time you come up to something */
             UINT8 z = near_ship() ? 1 : water_near() ? 2 : 0;
             if(z != hint_z){ hint_z = z; if(z == 1) note("A: YOUR SHIP (HEAL, SAVE, FLY)"); else if(z == 2) note("A: FISH IN THE WATER"); }
+        }
+        if((opt.arrow & 1) && !note_t && !(tick & 15)){
+            UINT8 home = world_freed(sv.star) || (sv.cores >= 8 && !(sv.story & ST_DONE));
+            guide_objective(home, (INT8)((home ? ship_mx : door_mx) - ox),
+                                  (INT8)((home ? ship_my : door_my) - oy));
         }
         if(HIT(J_SELECT)){ char qb[28]; qb[0] = 0; loot_quaff(qb); note(qb); }                 /* a quick drink without the menu */
         if(HIT(J_START)){

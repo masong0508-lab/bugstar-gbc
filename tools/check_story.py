@@ -104,7 +104,7 @@ assert "FIRE WHEN ITS CORE GLOWS" in bolt, "companion no longer tells the player
 assert "world_freed(sv.star)" in bolt and "SELECT A NEW STAR." in bolt, (
     "GBC Bolt must guide previously freed worlds to a new star instead of another dead-end queen"
 )
-assert "THIS WORLD'S QUEEN STILL HAS A CORE." in bolt and "FOLLOW THE ARROW TO THE DOOR." in bolt, (
+assert "THIS WORLD'S QUEEN STILL HAS A CORE." in bolt and "CHECK THE DOOR DIRECTIONS." in bolt, (
     "GBC Bolt must name the next available quest action on a still-unfreed world"
 )
 assert "bolt_zone[(sv.zone % 6)" not in bolt, (

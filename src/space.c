@@ -177,7 +177,7 @@ static void arrow(void){                                         /* point at the
     }
     arrow_best = best;
 aim:
-    if(!opt.arrow || best == STAR_NONE || (bdx > -88 && bdx < 88 && bdy > -72 && bdy < 72)){ hide2(OAM_ARR); return; }
+    if(!(opt.arrow & 1) || best == STAR_NONE || (bdx > -88 && bdx < 88 && bdy > -72 && bdy < 72)){ hide2(OAM_ARR); return; }
     { UINT16 ax = bdx < 0 ? -bdx : bdx, ay = bdy < 0 ? -bdy : bdy;
       if(ax > ay * 2) d = bdx > 0 ? 2 : 6;
       else if(ay > ax * 2) d = bdy > 0 ? 4 : 0;

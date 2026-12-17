@@ -90,6 +90,8 @@ jobs:
             sleep 4
           done
           /tmp/gbc-link-pyboy/bin/python tools/link_pair_smoke.py link.gbc smoke/link
+      - name: Verify first steps, objective directions and guide entry in retail GBC
+        run: /tmp/gbc-link-pyboy/bin/python tools/smoke_first_steps.py bugstar.gbc
       - name: Verify the retail creator exit and initial save in a GBC emulator
         run: /tmp/gbc-link-pyboy/bin/python tools/smoke_creator.py bugstar.gbc
       - name: Verify return travel, rewards and expedition resets in a real GBC emulator

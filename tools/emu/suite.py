@@ -25,11 +25,11 @@ run('options', s, T + 'D D D hA:8 w60 shot [ w90 ] D w3 [ w20 ] hD:40 shot hr:3 
 run('load', s, T + 'D D hA:8 w120 shot [ w60 ] D w5 shot [ w20 ] hB:8 w60')
 # the SYSTEM menu on the planet and what is behind it
 run('system', s, cont + 'hS:6 w60 shot [ w60 ] D w5 [ w30 ] hD:30 shot hS:6 w60')
-run('status', s, cont + 'hS:6 w60 D w6 hA:6 w60 shot [ w60 ] hB:6 w30 shot')
-run('options_sys', s, cont + 'hS:6 w60 D D D hA:6 w60 shot [ w40 ] D w4 [ w20 ] hr:3 w6 shot hB:6 w60 shot')
-run('skills', s, cont + 'hS:6 w60 D D D D D hA:6 w60 shot [ w40 ] D w5 [ w20 ] hA:3 w6 shot hB:6 w60 shot')
-run('feats', s, cont + 'hS:6 w60 D D D D D D D hA:6 w60 shot [ w40 ] hB:6 w60 shot')
-run('guide', s, cont + 'hS:6 w60 D D D D D D D D hA:6 w120 shot [ w40 ] hr:3 w10 shot [ w20 ] hr:3 w10 shot hB:6 w80 shot')
+run('status', s, cont + 'hS:6 w60 D D w6 hA:6 w60 shot [ w60 ] hB:6 w30 shot')
+run('options_sys', s, cont + 'hS:6 w60 D D D D hA:6 w60 shot [ w40 ] D w4 [ w20 ] hr:3 w6 shot hB:6 w60 shot')
+run('skills', s, cont + 'hS:6 w60 D D D D D D hA:6 w60 shot [ w40 ] D w5 [ w20 ] hA:3 w6 shot hB:6 w60 shot')
+run('feats', s, cont + 'hS:6 w60 D D D D D D D D hA:6 w60 shot [ w40 ] hB:6 w60 shot')
+run('guide', s, cont + 'hS:6 w60 D hA:6 w120 shot [ w40 ] hr:3 w10 shot [ w20 ] hr:3 w10 shot hB:6 w80 shot')
 run('extras', s, cont + 'hS:6 w60 D D D D D D hA:6 w120 shot [ w40 ] D w5 shot [ w20 ] hD:30 w5 shot hB:6 w60')
 # BUG HIVE. Keys: START is 'S' (hold it a few frames), SELECT is 's'; the cursor starts on the queen's tunnel, so A would open the build menu: leave it with B first.
 HIVE = cont + 'hS:6 w60 D D D D D D hA:6 w120 ' + 'D w4 ' * 12 + 'hA:6 w200 '          # extras card 12, A: the intro page

@@ -35,7 +35,7 @@ u16s=function(util,"char *u16s(")
 table=bolt[bolt.index("static const UINT8 wk_cls[12]"):bolt.index("/* Bolt's caller")]
 assert "UINT8 freed = world_freed(sv.star)" in talk
 assert "if(freed)" in talk and "SELECT A NEW STAR" in talk
-assert "FOLLOW THE ARROW TO THE DOOR" in talk
+assert "CHECK THE DOOR DIRECTIONS" in talk
 assert "SELECT THE GALAXY CHART AND PICK THE BEAST" in talk
 assert "WE SAVED A SHIP, NOT EVERY WORLD." in talk
 assert "bolt_cls[wk_cls[bolt_wk % 12]" in talk
@@ -86,7 +86,7 @@ int main(void){
     sv.cores=0;CHECK(world_freed(77)==0);bolt_talk();
     CHECK(spoken==3 && !overflow);
     CHECK(has("THIS WORLD'S QUEEN STILL HAS A CORE."));
-    CHECK(has("FOLLOW THE ARROW TO THE DOOR."));
+    CHECK(has("CHECK THE DOOR DIRECTIONS."));
     CHECK(!has("THE ANTHILL."));
     reset();sv.cores=3;sv.freed[0]=77;
     CHECK(world_freed(77)==1);bolt_talk();
@@ -94,7 +94,7 @@ int main(void){
     CHECK(has("THIS WORLD IS FREE."));
     CHECK(has("SELECT A NEW STAR."));
     CHECK(has("I REMEMBER:"));
-    CHECK(!has("FOLLOW THE ARROW TO THE DOOR."));
+    CHECK(!has("CHECK THE DOOR DIRECTIONS."));
     // Don't falsely consider entries after sv.cores freed.
     reset();sv.cores=1;sv.freed[0]=23;sv.freed[1]=77;
     CHECK(!world_freed(77));

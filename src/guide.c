@@ -8,6 +8,7 @@
 #include "text.h"
 #include "menus.h"
 #include "guide.h"
+#include "hud.h"
 #include "guide_pages.h"
 #include "sysmenu.h"   /* sys_space selects the relevant help page */
 
@@ -33,10 +34,25 @@ static void page_draw(UINT8 p){
     }
 }
 
+void guide_objective(UINT8 home, INT8 dx, INT8 dy) BANKED {
+    char line[20], *out;
+    if(!dx && !dy) out = scat(line, home ? "A: BOARD SHIP" : "WALK ON THE DOOR");
+    else {
+        out = scat(line, home ? "SHIP:" : "DOOR:");
+        if(dy) out = scat(out, dy < 0 ? " UP" : " DOWN");
+        if(dx) scat(out, dx < 0 ? " LEFT" : " RIGHT");
+    }
+    txt_win(1);
+    txt_line(0, 2, line, 20);
+    txt_color(0, 2, 20, 1, TXT_GOLD);
+    txt_win(0);
+    hud_pos(HUD_Y - 8);
+}
+
 void guide_run(void) BANKED {
     /* From a flying ship, open right on the HUD meanings rather than
      * making players page through thirteen unrelated dungeon tutorials.
-     * The title-screen guide still begins at THE BASICS. */
+     * The title-screen guide still begins at FIRST STEPS. */
     UINT8 p = sys_space ? GUIDE_INSTRUMENTS : 0, t = 0, k, was = LCDC_REG & LCDCF_OBJ16, crawl, cx = 0;
     crawl = (((frames32() * 2654435761UL) >> 12) % 1000UL) == 0;       /* a little bug trots along the bottom, 1 time in 1000 */
     VBK_REG = 0;

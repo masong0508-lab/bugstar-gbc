@@ -42,7 +42,7 @@ void bolt_talk(void) BANKED {
         } else {
             d=scat(b,"THIS WORLD'S QUEEN STILL HAS A CORE. WE HAVE ");
             d=u16s(d,cores);
-            scat(d,"/8. FOLLOW THE ARROW TO THE DOOR.");
+            scat(d,"/8. CHECK THE DOOR DIRECTIONS.");
         }
         dlg_say("BOLT",b);
         if(cores){
