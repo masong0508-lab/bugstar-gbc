@@ -75,7 +75,8 @@ typedef struct {
 extern BugSet bug_set;
 void   bug_build(const BugLook *l) BANKED;                          /* draw both frames, cut them into bug_set */
 void   bug_palettes(const BugLook *l, UINT16 *out16) BANKED;        /* 4 palettes x 4 colours (entry 0 of each is clear) */
-void   bug_canvas(const BugLook *l, UINT8 f) BANKED;                /* frame f of the picture in the canvas, each pixel = region * 4 + colour (regions 0 shell, 1 face, 2 hat, 3 wings) */
+void   bug_tag_canvas(UINT8 hc) BANKED;                            /* add a palette region to each built canvas pixel */
+void   bug_draw_canvas(const BugLook *l, UINT8 f) BANKED;           /* draw pose f in the untagged scale-up canvas */
 UINT8  bug_hc(const BugLook *l) BANKED;                             /* the head's column (the bug is (hc + 1) * 8 pixels wide) */
 UINT8  bug_peak(void);                                       /* the most sprites that any one scanline of the canvas holds */
 UINT8  bug_pixel(UINT8 x, UINT8 y);                          /* the 2-bit picture of the last bug_build (frame 0), for tests and previews */

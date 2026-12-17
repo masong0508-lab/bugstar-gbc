@@ -152,17 +152,23 @@ static UINT8 mini_px(UINT8 mx, UINT8 my, UINT8 hc, UINT8 *reg){
 static void mini_cut(UINT8 f, UINT8 hc, UINT8 *used){
     UINT8 mx, my, v, r, c, cx, row, *t, bw = hc * 4;
     wram_bank(WB_BUGTILES); for(c = 0; c < BUG_MAXCELL; c++) memset(BUG_TILE(f, c), 0, 32); wram_bank(1);
-    for(my = 0; my < 17; my++) for(mx = 0; mx < bw + 4; mx++){
-        v = mini_px(mx, my, hc, &r);
-        if(!v) continue;
-        if(mx >= bw){ c = r == 2 ? 9 : 10; cx = mx - (bw - 4); }
-        else { c = (r == 3 ? 0 : 4) + (mx >> 3); cx = mx & 7; }
-        row = r == 3 ? my + 8 : r == 2 ? my + 7 : my - 8;
-        if(row > 15) continue;
-        wram_bank(WB_BUGTILES); t = BUG_TILE(f, c) + row * 2;      /* the canvas (bank 1) is read above, the tiles (bank 5) written here */
-        t[0] |= (v & 1) << (7 - cx); t[1] |= (v >> 1) << (7 - cx);
-        wram_bank(1);
-        used[c] = 1;
+    /* Measure a 2x2 block's transparency before collecting counts and
+       palette regions. The existing reduction still handles mixed blocks. */
+    for(my = 0; my < 17; my++){
+        const UINT8 *src = bpx + (UINT16)my * (2 * BUG_BW);
+        for(mx = 0; mx < bw + 4; mx++, src += 2){
+            if(!(src[0] | src[1] | src[BUG_BW] | src[BUG_BW + 1])) continue;
+            v = mini_px(mx, my, hc, &r);
+            if(!v) continue;
+            if(mx >= bw){ c = r == 2 ? 9 : 10; cx = mx - (bw - 4); }
+            else { c = (r == 3 ? 0 : 4) + (mx >> 3); cx = mx & 7; }
+            row = r == 3 ? my + 8 : r == 2 ? my + 7 : my - 8;
+            if(row > 15) continue;
+            wram_bank(WB_BUGTILES); t = BUG_TILE(f, c) + row * 2;      /* the canvas (bank 1) is read above, the tiles (bank 5) written here */
+            t[0] |= (v & 1) << (7 - cx); t[1] |= (v >> 1) << (7 - cx);
+            wram_bank(1);
+            used[c] = 1;
+        }
     }
 }
 
@@ -180,13 +186,23 @@ void bug_build(const BugLook *l) BANKED {
     bug_set.n = n; bug_set.w = hc * 4 + 4;
 }
 UINT8 bug_hc(const BugLook *l) BANKED { return (l->pt[BP_TAIL] ? 1 : 0) + ((16 + 8 * l->pt[BP_LENGTH]) >> 3); }
-void bug_canvas(const BugLook *l, UINT8 f) BANKED {          /* frame f in bpx, each pixel = region * 4 + colour (0 stays clear): for the big preview */
-    UINT8 W = 16 + 8 * l->pt[BP_LENGTH], tc = l->pt[BP_TAIL] ? 1 : 0, hc = tc + (W >> 3), x, y, v, *p = bpx;
-    draw_canvas(l, f, tc, hc, W);
-    for(y = 0; y < BUG_BH; y++) for(x = 0; x < BUG_BW; x++, p++){
-        v = *p;
-        if(v) *p = v | ((x >= hc * 8 ? (y < HEAD_LO ? 2 : 1) : (y < 16 ? 3 : 0)) << 2);
+/* The regions are constant across each half of a row. Keeping the row
+   tags outside the pixel loop also skips the already untagged shell rows. */
+static void tag_canvas(UINT8 split){
+    UINT8 *p = bpx, x, y, right;
+    for(y = 0; y < BUG_BH; y++){
+        if(y < 16) for(x = 0; x < split; x++, p++){ if(*p) *p |= 12; }
+        else p += split;
+        right = y < HEAD_LO ? 8 : 4;
+        for(x = split; x < BUG_BW; x++, p++){ if(*p) *p |= right; }
     }
+}
+void bug_tag_canvas(UINT8 hc) BANKED {                    /* tag the unscaled canvas for the big preview */
+    tag_canvas(hc * 8);
+}
+void bug_draw_canvas(const BugLook *l, UINT8 f) BANKED {   /* directly draw an untagged pose */
+    UINT8 W = 16 + 8 * l->pt[BP_LENGTH], tc = l->pt[BP_TAIL] ? 1 : 0, hc = tc + (W >> 3);
+    draw_canvas(l, f, tc, hc, W);
 }
 UINT8 bug_pixel(UINT8 x, UINT8 y){ return (x < BUG_BW && y < BUG_BH) ? PX(x, y) : 0; }
 UINT8 bug_peak(void){
