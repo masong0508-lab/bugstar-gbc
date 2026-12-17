@@ -16,5 +16,4 @@ void  options_screen(void) BANKED;              /* bank 2 */
 int   slot_picker(UINT8 mode) BANKED;   /* bank 2 */
 void  wiped_screen(UINT8 mask) BANKED;   /* bank 2: "your old saves were erased" (version 6); mask = the slots */
 void ui_tick(UINT8 x, UINT8 y, UINT8 f, UINT8 hx, UINT8 hw, UINT8 hy, UINT8 win) BANKED;   /* menu animation: arrow at x,y pulses, header (hx,hy,hw) twinkles; f = frame counter */
-void sys_tick(UINT8 sel, UINT8 f) BANKED;
 #endif

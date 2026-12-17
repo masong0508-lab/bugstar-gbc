@@ -136,27 +136,52 @@ static UINT8 cell(UINT8 x, UINT8 y){ return MTC[((y & 15) << 4) | (x & 15)]; }
 static void cell_fill(UINT8 x, UINT8 y){ MTC[((y & 15) << 4) | (x & 15)] = ground(x, y); }
 static void cache_col(UINT8 x){ UINT8 j; for(j = 0; j < VIEW_H + 3; j++) cell_fill(x, top_mt - 1 + j); }
 static void cache_row(UINT8 y){ UINT8 i; for(i = 0; i < VIEW_W + 2; i++) cell_fill(left_mt - 1 + i, y); }
+/* Four 2-bit levels in centre, horizontal, vertical, diagonal order.
+   Zero means all four match; otherwise high nibble = min, low = blend mask. */
+static const UINT8 quadrant_blend[256] = {
+    0x00, 0x01, 0x01, 0x01, 0x02, 0x03, 0x03, 0x03, 0x02, 0x03, 0x03, 0x03, 0x02, 0x03, 0x03, 0x03,
+    0x04, 0x05, 0x05, 0x05, 0x06, 0x07, 0x07, 0x07, 0x06, 0x07, 0x07, 0x07, 0x06, 0x07, 0x07, 0x07,
+    0x04, 0x05, 0x05, 0x05, 0x06, 0x07, 0x07, 0x07, 0x06, 0x07, 0x07, 0x07, 0x06, 0x07, 0x07, 0x07,
+    0x04, 0x05, 0x05, 0x05, 0x06, 0x07, 0x07, 0x07, 0x06, 0x07, 0x07, 0x07, 0x06, 0x07, 0x07, 0x07,
+    0x08, 0x09, 0x09, 0x09, 0x0A, 0x0B, 0x0B, 0x0B, 0x0A, 0x0B, 0x0B, 0x0B, 0x0A, 0x0B, 0x0B, 0x0B,
+    0x0C, 0x0D, 0x0D, 0x0D, 0x0E, 0x00, 0x11, 0x11, 0x0E, 0x12, 0x13, 0x13, 0x0E, 0x12, 0x13, 0x13,
+    0x0C, 0x0D, 0x0D, 0x0D, 0x0E, 0x14, 0x15, 0x15, 0x0E, 0x16, 0x17, 0x17, 0x0E, 0x16, 0x17, 0x17,
+    0x0C, 0x0D, 0x0D, 0x0D, 0x0E, 0x14, 0x15, 0x15, 0x0E, 0x16, 0x17, 0x17, 0x0E, 0x16, 0x17, 0x17,
+    0x08, 0x09, 0x09, 0x09, 0x0A, 0x0B, 0x0B, 0x0B, 0x0A, 0x0B, 0x0B, 0x0B, 0x0A, 0x0B, 0x0B, 0x0B,
+    0x0C, 0x0D, 0x0D, 0x0D, 0x0E, 0x18, 0x19, 0x19, 0x0E, 0x1A, 0x1B, 0x1B, 0x0E, 0x1A, 0x1B, 0x1B,
+    0x0C, 0x0D, 0x0D, 0x0D, 0x0E, 0x1C, 0x1D, 0x1D, 0x0E, 0x1E, 0x00, 0x21, 0x0E, 0x1E, 0x22, 0x23,
+    0x0C, 0x0D, 0x0D, 0x0D, 0x0E, 0x1C, 0x1D, 0x1D, 0x0E, 0x1E, 0x24, 0x25, 0x0E, 0x1E, 0x26, 0x27,
+    0x08, 0x09, 0x09, 0x09, 0x0A, 0x0B, 0x0B, 0x0B, 0x0A, 0x0B, 0x0B, 0x0B, 0x0A, 0x0B, 0x0B, 0x0B,
+    0x0C, 0x0D, 0x0D, 0x0D, 0x0E, 0x18, 0x19, 0x19, 0x0E, 0x1A, 0x1B, 0x1B, 0x0E, 0x1A, 0x1B, 0x1B,
+    0x0C, 0x0D, 0x0D, 0x0D, 0x0E, 0x1C, 0x1D, 0x1D, 0x0E, 0x1E, 0x28, 0x29, 0x0E, 0x1E, 0x2A, 0x2B,
+    0x0C, 0x0D, 0x0D, 0x0D, 0x0E, 0x1C, 0x1D, 0x1D, 0x0E, 0x1E, 0x2C, 0x2D, 0x0E, 0x1E, 0x2E, 0x00,
+};
 static void draw_mt(UINT8 x, UINT8 y){                          /* metatile (x, y) into the BG map, where it falls */
-    UINT8 mt = cell(x, y), t[4], a[4], bx2 = (x & 15) << 1, by2 = (y & 15) << 1, q, lo, hi, l0, l1, l2, l3, pat, sx, sy;
-    if(planet_mtlvl[mt] >= 4){                                   /* a tree, a rock, a bush, the door, the pad: drawn as they are */
-        t[0] = mt * 4; t[1] = mt * 4 + 1; t[2] = mt * 4 + 2; t[3] = mt * 4 + 3;
-        a[0] = a[1] = a[2] = a[3] = 0x08 | (4 + planet_mtpal[mt]);
-    } else {
-        l0 = planet_mtlvl[mt] & 3;
+    UINT8 ix = x & 15, iy = y & 15, t[4], a[4];
+    const UINT8 *row = MTC + (iy << 4);
+    UINT8 mt = row[ix], l0 = planet_mtlvl[mt], pal = 0x08 | (4 + planet_mtpal[mt]), base = mt * 4;
+    t[0] = base; t[1] = base + 1; t[2] = base + 2; t[3] = base + 3;
+    a[0] = a[1] = a[2] = a[3] = pal;
+    if(l0 < 4){                                                  /* the centre is terrain; props use the four original tiles */
+        UINT8 px = (ix - 1) & 15, nx = (ix + 1) & 15, edge[4], diag[4], q;
+        const UINT8 *prev = MTC + (((iy - 1) & 15) << 4), *next = MTC + (((iy + 1) & 15) << 4);
+#define LV(r, i) (planet_mtlvl[(r)[i]] & 3)
+        /* Each cardinal neighbour serves two quarters. Sample it once,
+           using the same toroidal cache addresses as cell(x, y). */
+        edge[0] = LV(row, px) << 2; edge[1] = LV(row, nx) << 2;
+        edge[2] = LV(prev, ix) << 4; edge[3] = LV(next, ix) << 4;
+        diag[0] = LV(prev, px) << 6; diag[1] = LV(prev, nx) << 6;
+        diag[2] = LV(next, px) << 6; diag[3] = LV(next, nx) << 6;
+#undef LV
         for(q = 0; q < 4; q++){
-            sx = (q & 1) ? x + 1 : x - 1; sy = (q & 2) ? y + 1 : y - 1;
-            l1 = planet_mtlvl[cell(sx, y)] & 3; l2 = planet_mtlvl[cell(x, sy)] & 3; l3 = planet_mtlvl[cell(sx, sy)] & 3;
-            lo = l0; if(l1 < lo) lo = l1; if(l2 < lo) lo = l2; if(l3 < lo) lo = l3;
-            if(l0 == l1 && l0 == l2 && l0 == l3){ t[q] = mt * 4 + q; a[q] = 0x08 | (4 + planet_mtpal[mt]); }
-            else {
-                pat = (l0 > lo) | ((l1 > lo) << 1) | ((l2 > lo) << 2) | ((l3 > lo) << 3);
-                t[q] = PL_NMT * 4 + lo * 14 + pat - 1;
-                a[q] = 0x08 | (4 + lo) | ((q & 1) ? 0x20 : 0) | ((q & 2) ? 0x40 : 0);   /* bank 1 tiles, the pair's palette, flipped towards the corner */
-            }
+            UINT8 blend = quadrant_blend[l0 | edge[q & 1] | edge[2 + (q >> 1)] | diag[q]];
+            if(!blend) continue;
+            t[q] = PL_NMT * 4 + (blend >> 4) * 14 + (blend & 15) - 1;
+            a[q] = (0x08 | (4 + (blend >> 4))) | (q << 5);     /* bank 1 tiles, pair's palette, same quarter flips */
         }
     }
-    VBK_REG = VBK_BANK_1; set_bkg_tiles(bx2, by2, 2, 2, a);
-    VBK_REG = VBK_BANK_0; set_bkg_tiles(bx2, by2, 2, 2, t);
+    VBK_REG = VBK_BANK_1; set_bkg_tiles(ix << 1, iy << 1, 2, 2, a);
+    VBK_REG = VBK_BANK_0; set_bkg_tiles(ix << 1, iy << 1, 2, 2, t);
 }
 /* Scrolling: the cache is two metatiles wider than the screen and the drawn window one, on every side. A new column or row is worked
    out and drawn ahead of the time it shows (16 px of walking = 5+ frames), a few cells a frame, instead of 26 at once. A job is
@@ -320,11 +345,12 @@ static UINT16 prng;
 static UINT8 pr(void){ prng ^= prng << 7; prng ^= prng >> 9; prng ^= prng << 8; return (UINT8)prng; }
 static INT16 wd(UINT16 a, UINT16 b){ INT16 d = (INT16)((a - b) & 4095); return d > 2048 ? d - 4096 : d; }   /* a - b, the short way round */
 static INT16 iabs(INT16 v){ return v < 0 ? -v : v; }
-static void note(const char *t){                                 /* a line under the HUD for a moment: the HUD slides up 8 px to show it */
-    txt_win(1); txt_line(0, 2, t, 20); txt_color(0, 2, 20, 1, TXT_GOLD); txt_win(0);
-    hud_pos(HUD_Y - 8); note_t = 110;
+static void note(const char *t){                                 /* Goal stays visible even during temporary feedback. */
+    UINT8 row = (opt.arrow & 1) ? 3 : 2;
+    txt_win(1); txt_line(0, row, t, 20); txt_color(0, row, 20, 1, TXT_WHITE); txt_win(0);
+    hud_pos(HUD_Y - (row == 3 ? 16 : 8)); note_t = 110;
 }
-static void note_off(void){ txt_win(1); txt_line(0, 2, "", 20); txt_win(0); hud_pos(HUD_Y); }
+static void note_off(void){ hud_pos(HUD_Y - ((opt.arrow & 1) ? 8 : 0)); }
 static void place_things(void){
     UINT8 i, tries;
     prng = (UINT16)(sv.secs ^ ((UINT16)DIV_REG << 8) ^ seed_a ^ 0xACE1u); if(!prng) prng = 1;
@@ -415,7 +441,7 @@ static void enter(void){                                       /* the planet ont
     load_gfx();
     txt_pal_reset();
     camera(); SCX_REG = (UINT8)cam_x; SCY_REG = (UINT8)cam_y; draw_all();
-    hud_init();
+    hud_init(); note_t = 0; guide_reset();
     bugspr_load(&sv.look);
     music(MUS_PLANET_K(wk));
     SHOW_BKG; SHOW_SPRITES;
@@ -516,15 +542,15 @@ int planet_run(void) BANKED {                                    /* returns PL_T
             if(r){ leave(); return PL_LAUNCH; }
         }
         else if(HIT(J_A) && (k = life_pat(bx, by))){ note(k == 1 ? "A HAPPY PAT! +GOLD" : k == 2 ? "NUZZLE! +GOLD" : k == 3 ? "SHY! IT RAN AWAY." : "IT LIKES YOU ALREADY"); }
-        else if(HIT(J_A) && water_near()){ fish_run(wk); }
+        else if(HIT(J_A) && water_near()){ fish_run(wk); note_t = 0; guide_reset(); }
         if(opt.hints && !note_t && !(tick & 15)){                    /* OPTIONS > HINTS: a gold line says what A will do, once each time you come up to something */
             UINT8 z = near_ship() ? 1 : water_near() ? 2 : 0;
             if(z != hint_z){ hint_z = z; if(z == 1) note("A: YOUR SHIP (HEAL, SAVE, FLY)"); else if(z == 2) note("A: FISH IN THE WATER"); }
         }
-        if((opt.arrow & 1) && !note_t && !(tick & 15)){
+        if((opt.arrow & 1) && !(tick & 3)){
             UINT8 home = world_freed(sv.star) || (sv.cores >= 8 && !(sv.story & ST_DONE));
             guide_objective(home, (INT8)((home ? ship_mx : door_mx) - ox),
-                                  (INT8)((home ? ship_my : door_my) - oy));
+                                  (INT8)((home ? ship_my : door_my) - oy), note_t != 0);
         }
         if(HIT(J_SELECT)){ char qb[28]; qb[0] = 0; loot_quaff(qb); note(qb); }                 /* a quick drink without the menu */
         if(HIT(J_START)){
@@ -535,7 +561,7 @@ int planet_run(void) BANKED {                                    /* returns PL_T
                   if(r == DG_TITLE){ leave(); return PL_TITLE; }
                   if(r == DG_FAINT){ bx = ((UINT16)ship_mx << 4) + 8; by = ((UINT16)ship_my << 4) + 40; }
                   was_door = 1; camera(); enter(); continue; } }
-            bugspr_load(&sv.look);
+            bugspr_load(&sv.look); note_t = 0; guide_reset();
         }
     }
     }

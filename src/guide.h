@@ -7,5 +7,6 @@ extern const UINT8  guide_tiles[96 * 16];
 extern const UINT16 guide_pals[24 * 4];
 void guide_run(void) BANKED;
 /* Draw the planet goal under the HUD. Offsets are signed, wrapped tile deltas. */
-void guide_objective(UINT8 home, INT8 dx, INT8 dy) BANKED;
+void guide_objective(UINT8 home, INT8 dx, INT8 dy, UINT8 note) BANKED;
+void guide_reset(void) BANKED;
 #endif

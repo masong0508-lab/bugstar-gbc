@@ -17,34 +17,9 @@
 UINT8 sys_gfx_lost;
 UINT8 sys_space;
 
-#define NITEM 10
-#define ROW0  3                              /* first item row inside the box */
 #define OFFX  167                            /* window X with the box just off the right edge */
 /* Display Guide next to Resume without renumbering its actions or hints. */
-static const UINT8 order[NITEM] = { 0, 8, 1, 2, 3, 4, 5, 6, 7, 9 };
-static const char *const item[NITEM] = { "RESUME", "STATUS", "SAVE", "OPTIONS", "MY BUG", "SKILLS", "EXTRAS", "FEATS", "GUIDE", "TO TITLE" };
-
-static void slide_x(UINT8 from, UINT8 to){   /* 8 pixels per frame */
-    UINT8 x = from;
-    while(x != to){
-        if(x > to) x = (x - to > 8) ? x - 8 : to; else x = (to - x > 8) ? x + 8 : to;
-        move_win(x, SM_WY);
-        wait_vbl_done();
-    }
-}
-
-static void draw_items(UINT8 sel){
-    UINT8 i; char b[12];
-    txt_win(1);
-    sm_hint(order[sel]);
-    for(i = 0; i < NITEM; i++){
-        char *d = scat(b, i == sel ? S_CURSOR : " ");
-        scat(d, item[order[i]]);
-        txt_line(1, ROW0 + i, b, SM_W - 2);
-    }
-    txt_win(0);
-}
-
+const UINT8 sm_order[SM_COUNT] = { 0, 8, 1, 2, 3, 4, 5, 6, 7, 9 };
 static void status(const char *s){
     txt_win(1); txt_line(1, 2, s, SM_W - 2); txt_color(1, 2, SM_W - 2, 1, TXT_GOLD); txt_win(0);
 }
@@ -53,8 +28,8 @@ static void cores(void){ char b[12], *d = scat(b, "CORES "); d = u16s(d, sv.core
 static UINT8 confirm_title(void){
     UINT8 i;
     txt_win(1);
-    for(i = 0; i < NITEM; i++) txt_line(1, ROW0 + i, "", SM_W - 2);
-    txt_line(1, ROW0 + 1, "SURE?", SM_W - 2); txt_line(1, ROW0 + 2, " A: YES", SM_W - 2); txt_line(1, ROW0 + 3, " B: NO", SM_W - 2);
+    for(i = 0; i < SM_COUNT; i++) txt_line(1, SM_ROW(i), "", SM_W - 2);
+    txt_line(1, SM_ROW(1), "SURE?", SM_W - 2); txt_line(1, SM_ROW(2), " A: YES", SM_W - 2); txt_line(1, SM_ROW(3), " B: NO", SM_W - 2);
     txt_win(0);
     for(;;){
         wait_vbl_done(); input_poll();
@@ -64,22 +39,25 @@ static UINT8 confirm_title(void){
 }
 
 int sysmenu_run(void (*redraw)(void)){
-    UINT8 sel = 0, had = hud_is_on(), f = 0, spr = (LCDC_REG & LCDCF_OBJON) != 0;
+    UINT8 sel = 0, had = hud_is_on(), spr = (LCDC_REG & LCDCF_OBJON) != 0;
     int result = SYS_RESUME;
     sfx(SFX_OK);
     HIDE_SPRITES;                                    /* sprites would be drawn over the box */
     move_win(OFFX, SM_WY); SHOW_WIN;                 /* the HUD vanishes: this box takes over the window */
     sm_frame();
-    draw_items(sel); cores();
-    slide_x(OFFX, SM_WX);
+    sm_draw(sel); cores();
+    sm_slide(OFFX, SM_WX);
     for(;;){
         wait_vbl_done(); input_poll();
-        sys_tick(sel, ++f);
-        if(HITR(J_UP))   { sel = sel ? sel - 1 : NITEM - 1; cores(); draw_items(sel); sfx(SFX_MOVE); }
-        if(HITR(J_DOWN)) { sel = (sel + 1) % NITEM;         cores(); draw_items(sel); sfx(SFX_MOVE); }
+        if(HITR(J_UP) || HITR(J_DOWN)){
+            UINT8 old = sel;
+            if(HITR(J_UP)) sel = sel ? sel - 1 : SM_COUNT - 1;
+            else sel = (sel + 1) % SM_COUNT;
+            cores(); sm_select(old, sel); sfx(SFX_MOVE);
+        }
         if(HIT(J_B) || HIT(J_START)) break;
         if(HIT(J_A)){
-            UINT8 action = order[sel];
+            UINT8 action = sm_order[sel];
             if(action == 0) break;
             if(action == 1){
                 HIDE_WIN;
@@ -109,7 +87,7 @@ int sysmenu_run(void (*redraw)(void)){
             } else if(action == 5){
                 skills_run();                                        /* (it hides the sprites and brings them back) */
                 sm_frame();
-                move_win(SM_WX, SM_WY); draw_items(sel); cores();
+                move_win(SM_WX, SM_WY); sm_draw(sel); cores();
             } else if(action == 6){
                 UINT8 r;
                 HIDE_WIN;
@@ -142,11 +120,11 @@ int sysmenu_run(void (*redraw)(void)){
                 SHOW_WIN; cores();
             } else {
                 if(confirm_title()){ if(opt.autosave) slot_write(cur_slot); result = SYS_TITLE; break; }
-                draw_items(sel);
+                sm_draw(sel);
             }
         }
     }
-    slide_x(SM_WX, OFFX);
+    sm_slide(SM_WX, OFFX);
     if(spr) SHOW_SPRITES;
     if(had){ hud_redraw(); hud_pos(HUD_Y); }          /* hud_pos puts the window back at X = 7 */
     else HIDE_WIN;

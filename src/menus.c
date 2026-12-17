@@ -35,7 +35,7 @@ static const char *const op_help[NOPT] = {
     "OFF: FAINTING COSTS NOTHING", "HOW FAST YOU LEVEL UP", "HOW MUCH GOLD THINGS PAY",
     "THE CHIPTUNE TUNES", "BITES, HITS AND PICKUPS",
     "SAVES AT SHIP, DUNGEON, STATION", "THE JOLT WHEN YOU GET HURT", "WAY DOWN SHOWN IN THE HUD",
-    "NUMBERS THAT FLY OFF FOES", "LINES THAT SAY WHAT A DOES", "PLANET DIRECTIONS AND DOT", "ONE PER 100 LEVELS. SET THE MAX", "HOW FAST TEXT TYPES OUT", "HOLD B, OR TAP B TO TOGGLE", "SAVES EVERY FEW MINUTES", "PALETTE: HIGH CONTRAST HELPS",
+    "NUMBERS THAT FLY OFF FOES", "LINES THAT SAY WHAT A DOES", "DOOR OR SHIP DIRECTIONS", "ONE PER 100 LEVELS. SET THE MAX", "HOW FAST TEXT TYPES OUT", "HOLD B, OR TAP B TO TOGGLE", "SAVES EVERY FEW MINUTES", "PALETTE: HIGH CONTRAST HELPS",
     "MOTOR OF RUMBLE CARTS", "ALL, FIGHTS+BIG, BIG ONLY", "ENGINE AND BOOST HUM" };
 static const char *const dif_n[6] = { "BABY", "EASY", "NORMAL", "HARD", "BRUTAL", "NIGHTMR" };
 static const char *const mus_n[3] = { "OFF", "LOW", "FULL" };
@@ -93,13 +93,45 @@ void ui_tick(UINT8 x, UINT8 y, UINT8 f, UINT8 hx, UINT8 hw, UINT8 hy, UINT8 win)
     if(!(f & 31)) txt_color(hx, hy, hw, 1, (f & 32) ? TXT_WHITE : TXT_GOLD);
     if(win) txt_win(0);
 }
+static const char *const item[SM_COUNT] = { "RESUME", "STATUS", "SAVE", "OPTIONS", "MY BUG", "SKILLS", "EXTRAS", "FEATS", "GUIDE", "TO TITLE" };
+
+void sm_slide(UINT8 from, UINT8 to) BANKED{   /* Open and close in at most eight frames. */
+    UINT8 x = from;
+    while(x != to){
+        if(x > to) x = (x - to > 16) ? x - 16 : to; else x = (to - x > 16) ? x + 16 : to;
+        move_win(x, SM_WY);
+        wait_vbl_done();
+    }
+}
+
+void sm_draw(UINT8 sel) BANKED{
+    UINT8 i;
+    txt_win(1);
+    txt_line(1, SM_ROW(3) + 1, "", SM_W - 2);
+    txt_line(1, SM_ROW(8) + 1, "", SM_W - 2);
+    for(i = 0; i < SM_COUNT; i++){
+        txt_line(1, SM_ROW(i), i == sel ? S_CURSOR : " ", 1);
+        txt_line(2, SM_ROW(i), item[sm_order[i]], SM_W - 3);
+    }
+    sm_hint(sm_order[sel]);
+    txt_win(0);
+}
+
+void sm_select(UINT8 old, UINT8 sel) BANKED{
+    txt_win(1);
+    txt_line(1, SM_ROW(old), " ", 1);
+    txt_line(1, SM_ROW(sel), S_CURSOR, 1);
+    sm_hint(sm_order[sel]);
+    txt_win(0);
+}
+
 void sm_frame(void) BANKED{                               /* the box, the title and the help line: drawn as a redraw, so only changes reach the screen */
     txt_win(1); txt_soft(); txt_box(0, 0, SM_W, SM_H);
+    txt_color(0, 0, SM_W, SM_H, TXT_WHITE);
     txt_line(1, 1, "SYSTEM", SM_W - 2); txt_color(1, 1, SM_W - 2, 1, TXT_GOLD);
     txt_line(1, SM_H - 2, "B: BACK", SM_W - 2); txt_color(1, SM_H - 2, SM_W - 2, 1, TXT_GREY);
     txt_soft_end(); txt_win(0);
 }
-void sys_tick(UINT8 sel, UINT8 f) BANKED { ui_tick(1, 3 + sel, f, 1, SM_W - 2, 1, 1); }   /* the SYSTEM box: pulsing arrow, twinkling header */
 void options_screen(void) BANKED {
     UINT8 sel = 0, top = 0, dirty = 1, i, f = 0;
     for(;;){

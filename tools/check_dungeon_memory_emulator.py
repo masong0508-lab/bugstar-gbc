@@ -227,13 +227,32 @@ class Campaign:
         before = self.ticks
         self.until(lambda: self.ticks >= before + 13, "bite cooldown", dialogue=True)
 
-    def menu(self, selection):
+    def menu(self, label):
         count = self.calls.get("_sysmenu_run", 0)
         self.tap("start", 32)
         assert self.calls.get("_sysmenu_run", 0) == count + 1
-        for _ in range(selection):
+
+        # Use the visible item names and actual cursor, not a fixed menu
+        # index or box geometry. Bank 0 holds the window's character tiles.
+        pattern = re.compile(rb"([\x0a> ])" + re.escape(label.encode("ascii"))
+                             + rb"(?=[ \x00\x05]|$)")
+
+        def selected():
+            lcdc = self.boy.memory[0xFF40]
+            assert lcdc & 0x20, "Pause window not visible"
+            start = 0x9C00 if lcdc & 0x40 else 0x9800
+            matches = [m[1] for y in range(18)
+                       if (m := pattern.search(bytes(self.boy.memory[0, start + y * 32:
+                                                                           start + y * 32 + 20])))]
+            assert matches, f"Pause item {label!r} not rendered"
+            return any(cursor in (b"\x0a", b">") for cursor in matches)
+
+        for _ in range(18):
+            if selected():
+                self.tap("a", 40)
+                return
             self.tap("down")
-        self.tap("a", 40)
+        raise AssertionError(f"Could not select pause item {label!r}")
 
     def canaries(self):
         assert bytes(self.boy.memory[3, 0xD240:0xD400]) == bytes([0xA7]) * 0x1C0
@@ -271,11 +290,11 @@ class Campaign:
         # Saving and the 19-page guide must leave stored floors untouched.
         cache = self.cache()
         writes = self.calls.get("_slot_write", 0)
-        self.menu(2)
+        self.menu("SAVE")
         assert self.calls.get("_slot_write", 0) == writes + 1
         self.tap("b", 35)
         self.play()
-        self.menu(8)
+        self.menu("GUIDE")
         assert self.calls.get("_guide_run", 0) == 1
         for _ in range(5):
             self.tap("right")
@@ -345,7 +364,7 @@ class Campaign:
         self.play()
         self.stair(4, 2)
         before = self.trips
-        self.menu(9)
+        self.menu("TO TITLE")
         self.tap("a", 1)
         self.until(lambda: self.trips > before, "title exit reset", dialogue=True)
         self.play()

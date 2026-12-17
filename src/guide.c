@@ -34,19 +34,25 @@ static void page_draw(UINT8 p){
     }
 }
 
-void guide_objective(UINT8 home, INT8 dx, INT8 dy) BANKED {
+static UINT8 last_goal = 255;
+void guide_reset(void) BANKED { last_goal = 255; }
+
+void guide_objective(UINT8 home, INT8 dx, INT8 dy, UINT8 note) BANKED {
+    UINT8 goal = (home << 4) | ((dx < 0 ? 1 : dx > 0 ? 2 : 0) << 2) | (dy < 0 ? 1 : dy > 0 ? 2 : 0);
     char line[20], *out;
-    if(!dx && !dy) out = scat(line, home ? "A: BOARD SHIP" : "WALK ON THE DOOR");
+    if(last_goal == goal) return;
+    last_goal = goal;
+    if(!dx && !dy) scat(line, home ? "SHIP: A TO BOARD" : "DOOR: WALK ON IT");
     else {
-        out = scat(line, home ? "SHIP:" : "DOOR:");
-        if(dy) out = scat(out, dy < 0 ? " UP" : " DOWN");
-        if(dx) scat(out, dx < 0 ? " LEFT" : " RIGHT");
+        out = scat(line, home ? "SHIP: " : "DOOR: ");
+        if(dy) out = scat(out, dy < 0 ? S_ARROW_UP "UP " : S_ARROW_DN "DOWN ");
+        if(dx) scat(out, dx < 0 ? S_ARROW_L "LEFT" : S_CURSOR "RIGHT");
     }
     txt_win(1);
     txt_line(0, 2, line, 20);
     txt_color(0, 2, 20, 1, TXT_GOLD);
     txt_win(0);
-    hud_pos(HUD_Y - 8);
+    hud_pos(HUD_Y - (note ? 16 : 8));
 }
 
 void guide_run(void) BANKED {
@@ -82,6 +88,6 @@ void guide_run(void) BANKED {
 
 #include "sysmenu.h"
 void sm_hint(UINT8 sel) BANKED {
-    static const char *const hint[10] = { "B: PLAY ON", "HP AND XP", "KEEPS GAME", "SETTINGS", "NAME, LOOK", "PERKS", "MINI GAMES", "BADGES", "HOW TO", "TITLE" };
+    static const char *const hint[10] = { "B: PLAY ON", "HP AND XP", "KEEPS GAME", "SETTINGS", "NAME, LOOK", "PERKS", "MINI GAMES", "BADGES", "A: OPEN GUIDE", "A: QUIT MENU" };
     txt_line(1, SM_H - 2, hint[sel], SM_W - 2); txt_color(1, SM_H - 2, SM_W - 2, 1, TXT_GREY);
 }
