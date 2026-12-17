@@ -540,6 +540,7 @@ int planet_run(void) BANKED {                                    /* returns PL_T
             dlg_say("BOLT", "HOME SWEET SHIP. THE CARE TAB HEALS YOU. THE GAME IS SAVED.");
             while((r = ship_menu(sm)) >= 2){ care_page(r); sm = (2 << 2) | (r - 1); }      /* FEATS / MINING are full pages: the scene repaints, then the menu comes back */
             if(r){ leave(); return PL_LAUNCH; }
+            note_t = 0;
         }
         else if(HIT(J_A) && (k = life_pat(bx, by))){ note(k == 1 ? "A HAPPY PAT! +GOLD" : k == 2 ? "NUZZLE! +GOLD" : k == 3 ? "SHY! IT RAN AWAY." : "IT LIKES YOU ALREADY"); }
         else if(HIT(J_A) && water_near()){ fish_run(wk); note_t = 0; guide_reset(); }
@@ -550,7 +551,8 @@ int planet_run(void) BANKED {                                    /* returns PL_T
         if((opt.arrow & 1) && !(tick & 3)){
             UINT8 home = world_freed(sv.star) || (sv.cores >= 8 && !(sv.story & ST_DONE));
             guide_objective(home, (INT8)((home ? ship_mx : door_mx) - ox),
-                                  (INT8)((home ? ship_my : door_my) - oy), note_t != 0);
+                                  (INT8)((home ? ship_my : door_my) - oy),
+                                  home ? near_ship() : (ox == door_mx && oy == door_my), note_t != 0);
         }
         if(HIT(J_SELECT)){ char qb[28]; qb[0] = 0; loot_quaff(qb); note(qb); }                 /* a quick drink without the menu */
         if(HIT(J_START)){

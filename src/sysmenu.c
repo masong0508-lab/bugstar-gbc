@@ -27,9 +27,10 @@ static void status(const char *s){
 static void cores(void){ char b[12], *d = scat(b, "CORES "); d = u16s(d, sv.cores); scat(d, "/8"); status(b); }
 static UINT8 confirm_title(void){
     UINT8 i;
+    status(opt.autosave ? "WILL AUTOSAVE" : "NO AUTOSAVE");
     txt_win(1);
     for(i = 0; i < SM_COUNT; i++) txt_line(1, SM_ROW(i), "", SM_W - 2);
-    txt_line(1, SM_ROW(1), "SURE?", SM_W - 2); txt_line(1, SM_ROW(2), " A: YES", SM_W - 2); txt_line(1, SM_ROW(3), " B: NO", SM_W - 2);
+    txt_line(1, SM_ROW(1), "BACK TO TITLE?", SM_W - 2); txt_line(1, SM_ROW(2), " A: LEAVE", SM_W - 2); txt_line(1, SM_ROW(3), " B: STAY", SM_W - 2);
     txt_win(0);
     for(;;){
         wait_vbl_done(); input_poll();
@@ -120,7 +121,7 @@ int sysmenu_run(void (*redraw)(void)){
                 SHOW_WIN; cores();
             } else {
                 if(confirm_title()){ if(opt.autosave) slot_write(cur_slot); result = SYS_TITLE; break; }
-                sm_draw(sel);
+                sm_draw(sel); cores();
             }
         }
     }

@@ -34,25 +34,34 @@ static void page_draw(UINT8 p){
     }
 }
 
-static UINT8 last_goal = 255;
+static UINT8 last_goal = 255, last_range;
 void guide_reset(void) BANKED { last_goal = 255; }
 
-void guide_objective(UINT8 home, INT8 dx, INT8 dy, UINT8 note) BANKED {
+void guide_objective(UINT8 home, INT8 dx, INT8 dy, UINT8 ready, UINT8 note) BANKED {
     UINT8 goal = (home << 4) | ((dx < 0 ? 1 : dx > 0 ? 2 : 0) << 2) | (dy < 0 ? 1 : dy > 0 ? 2 : 0);
+    UINT8 ax = dx < 0 ? (UINT8)(-(INT16)dx) : (UINT8)dx;
+    UINT8 ay = dy < 0 ? (UINT8)(-(INT16)dy) : (UINT8)dy;
+    UINT8 range = ax > ay ? ax : ay;                 /* straight-line tile range when walking diagonally */
+    UINT8 y = HUD_Y - (note ? 16 : 8);
     char line[20], *out;
-    if(last_goal == goal) return;
-    last_goal = goal;
-    if(!dx && !dy) scat(line, home ? "SHIP: A TO BOARD" : "DOOR: WALK ON IT");
+    if(ready){ goal = 32 | home; range = 0; }       /* direction is irrelevant once the action is available */
+    /* Dialogs and panels rebuild the HUD at its original, shorter height. */
+    if(last_goal == goal && last_range == range && WY_REG == y) return;
+    last_goal = goal; last_range = range;
+    if(ready) scat(line, home ? "SHIP: A TO BOARD" : "DOOR: WALK ON IT");
     else {
         out = scat(line, home ? "SHIP: " : "DOOR: ");
-        if(dy) out = scat(out, dy < 0 ? S_ARROW_UP "UP " : S_ARROW_DN "DOWN ");
-        if(dx) scat(out, dx < 0 ? S_ARROW_L "LEFT" : S_CURSOR "RIGHT");
+        if(dy) *out++ = *(dy < 0 ? S_ARROW_UP : S_ARROW_DN);
+        if(dx) *out++ = *(dx < 0 ? S_ARROW_L : S_CURSOR);
+        *out++ = ' ';
+        out = u16s(out, range);
+        scat(out, range == 1 ? " TILE" : " TILES");
     }
     txt_win(1);
     txt_line(0, 2, line, 20);
     txt_color(0, 2, 20, 1, TXT_GOLD);
     txt_win(0);
-    hud_pos(HUD_Y - (note ? 16 : 8));
+    hud_pos(y);
 }
 
 void guide_run(void) BANKED {
@@ -88,6 +97,6 @@ void guide_run(void) BANKED {
 
 #include "sysmenu.h"
 void sm_hint(UINT8 sel) BANKED {
-    static const char *const hint[10] = { "B: PLAY ON", "HP AND XP", "KEEPS GAME", "SETTINGS", "NAME, LOOK", "PERKS", "MINI GAMES", "BADGES", "A: OPEN GUIDE", "A: QUIT MENU" };
+    static const char *const hint[10] = { "B: PLAY ON", "HP AND XP", "KEEPS GAME", "SETTINGS", "NAME, LOOK", "PERKS", "MINI GAMES", "BADGES", "A: OPEN GUIDE", "A: END SESSION" };
     txt_line(1, SM_H - 2, hint[sel], SM_W - 2); txt_color(1, SM_H - 2, SM_W - 2, 1, TXT_GREY);
 }

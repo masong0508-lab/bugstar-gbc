@@ -291,12 +291,14 @@ int main(void){
     }
     { /* TO TITLE: B cancels the prompt, A confirms, autosave writes the slot */
       static const UINT8 q6[] = { J_UP, J_A, J_B, J_B, 0xFF };
+      opt.autosave = 0;
       CHECK(sm_run(q6) == SYS_RESUME);
-      CHECK(sq_is(4, 4, 1, "SURE?") && sq_is(4, 5, 1, " A: YES") && sq_is(4, 6, 1, " B: NO"));   /* prompt shows while waiting */
-      CHECK(sq_snap[6][SM_ROW(9)][1] == T_CURSOR && sq_is(6, SM_ROW(9), 2, "TO TITLE") && sq_is(6, 6, 2, "SAVE"));  /* B cancelled: list restored */
+      CHECK(sq_is(4, 2, 1, "NO AUTOSAVE") && sq_is(4, 4, 1, "BACK TO TITLE?") && sq_is(4, 5, 1, " A: LEAVE") && sq_is(4, 6, 1, " B: STAY"));   /* prompt shows while waiting */
+      CHECK(sq_is(6, 2, 1, "CORES ") && sq_snap[6][SM_ROW(9)][1] == T_CURSOR && sq_is(6, SM_ROW(9), 2, "TO TITLE") && sq_is(6, 6, 2, "SAVE"));  /* B cancelled: list restored */
       static const UINT8 q7[] = { J_UP, J_A, J_A, 0xFF };
       Save t; opt.autosave = 1; sv.level = 33; hud_hide();
       CHECK(sm_run(q7) == SYS_TITLE);
+      CHECK(sq_is(4, 2, 1, "WILL AUTOSAVE"));
       slot_peek(0, &t); CHECK(t.level == 33);
       opt.autosave = 0; sv.level = 44; hud_hide();
       CHECK(sm_run(q7) == SYS_TITLE);
