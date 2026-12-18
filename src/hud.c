@@ -21,7 +21,8 @@
 
 static UINT16 l_hp, l_mp, l_lv; static UINT32 l_gold;
 static UINT16 d_hp, d_mp;                            /* what the bars show: they glide to the real value (living bars) */
-static UINT8 l_pulse;
+static UINT8 l_pulse, l_grit, l_gift, l_quirk;
+static UINT16 l_hpmax;
 static UINT16 ease(UINT16 d, UINT16 t){              /* an eighth of the way each frame, at least one step */
     UINT16 s;
     if(d < t){ s = (t - d) >> 3; if(!s) s = 1; return d + s; }
@@ -58,18 +59,22 @@ void hud_redraw(void){
 void hud_init(void){ hud_redraw(); hud_show(); }
 
 void hud_update(void){
-    char b[12]; UINT16 lvmax; UINT8 hp_changed, lv_changed, low, pulse;
+    char b[12]; UINT8 hp_changed, lv_changed, max_changed, low, pulse;
     lv_changed = sv.level != l_lv;
     if(lv_changed){ d_hp = sv.hp; d_mp = sv.mp; }
-    lvmax = hud_hpmax(sv.level);
-    low = (UINT32)sv.hp * 4UL < lvmax;
+    max_changed = lv_changed || l_grit != UPG(SK_GRIT) || l_gift != sv.gift || l_quirk != sv.quirk;
+    if(max_changed){
+        l_hpmax = hud_hpmax(sv.level);
+        l_grit = UPG(SK_GRIT); l_gift = sv.gift; l_quirk = sv.quirk;
+    }
+    low = sv.hp < ((l_hpmax >> 2) + ((l_hpmax & 3) != 0));
     pulse = low ? (UINT8)((UINT8)frames32() >> 4) & 1 : 0;           /* low HP: the heart bar blinks red */
-    hp_changed = sv.hp != l_hp || d_hp != sv.hp || lv_changed;
+    hp_changed = sv.hp != l_hp || d_hp != sv.hp || max_changed;
     txt_win(1);
     if(hp_changed){
         d_hp = ease(d_hp, sv.hp);
-        txt_bar(HP_BAR_X, 0, BAR_W, d_hp, lvmax);
-        if(sv.hp != l_hp || lv_changed){
+        txt_bar(HP_BAR_X, 0, BAR_W, d_hp, l_hpmax);
+        if(sv.hp != l_hp || max_changed){
             numk(b, sv.hp); txt_line(HP_NUM_X, 0, b, 4);
             txt_color(HP_NUM_X, 0, 4, 1, low ? TXT_RED : TXT_WHITE);
             l_hp = sv.hp;

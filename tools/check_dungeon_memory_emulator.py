@@ -41,7 +41,6 @@ class Campaign:
         self.frames = self.trips = self.ticks = self.restores = self.clues = 0
         self.entries, self.captions, self.events = [], [], []
         self.saved, self.calls = {}, {}
-        self.pending_caption = False
         self.quiet_on_entry = False
         self.fresh = False
         self.hook("_dungeon_run", self.trip)
@@ -127,7 +126,6 @@ class Campaign:
             assert self.get("_dg_bx", 2) == self.get("_dg_dn_x") * 16 + 8
             assert self.get("_dg_by", 2) == self.get("_dg_dn_y") * 16 + 12
         self.entries.append((self.trips, self.depth(), revisited))
-        self.pending_caption = True
         if self.quiet_on_entry:
             # After checking the exact restored actor bytes, isolate the latch
             # from ordinary monster knockback during this one idle window.
@@ -143,11 +141,17 @@ class Campaign:
         self.ticks += 1
 
     def caption(self):
-        if self.pending_caption:
-            value = bytes(self.boy.memory[1, 0xDE20:0xDE90]).split(b"\0", 1)[0].decode("ascii")
-            assert value.startswith("FLOOR B"), value
-            self.captions.append(value)
-            self.pending_caption = False
+        # GBDK 4.5 SM83 ABI enters dlg_say with text pointer in BC.
+        # The old hook read a stale text scratch bank before the copy.
+        regs = self.boy.register_file
+        pointer = regs.B * 256 + regs.C
+        value = bytearray()
+        for offset in range(112):
+            ch = self.boy.memory[(pointer + offset) & 0xFFFF]
+            if not ch:
+                break
+            value.append(ch)
+        self.captions.append(value.decode("ascii", errors="replace"))
 
     def evidence(self):
         self.clues += 1
@@ -229,8 +233,12 @@ class Campaign:
 
     def menu(self, label):
         count = self.calls.get("_sysmenu_run", 0)
-        self.tap("start", 32)
+        self.tap("start", 16)
+        self.select_command("SYSTEM MENU")
         assert self.calls.get("_sysmenu_run", 0) == count + 1
+        self.select_command(label)
+
+    def select_command(self, label):
 
         # Use the visible item names and actual cursor, not a fixed menu
         # index or box geometry. Bank 0 holds the window's character tiles.
@@ -265,6 +273,13 @@ class Campaign:
         self.play()
         assert self.depth() == 1 and self.get("_dg_floors") == 6
         self.stair(4, 2)
+        self.sv("hp", 10)
+        self.sv("potions", 1)
+        self.tap("start", 12)
+        self.select_command("DRINK POTION")
+        self.play()
+        assert self.sv("hp") > 10 and self.sv("potions") == 0
+        self.sv("hp", 200)
         chests = [i for i, tile in enumerate(self.dmap()) if tile == 6]
         assert chests, "Controlled B2 seed must contain a chest"
         opened = chests[0]
@@ -290,6 +305,9 @@ class Campaign:
         # Saving and the 19-page guide must leave stored floors untouched.
         cache = self.cache()
         writes = self.calls.get("_slot_write", 0)
+        self.tap("start", 8)
+        self.tap("b", 8)
+        self.play()
         self.menu("SAVE")
         assert self.calls.get("_slot_write", 0) == writes + 1
         self.tap("b", 35)
@@ -307,7 +325,8 @@ class Campaign:
         # Complete six-floor travel, then defeat the real queen and return.
         for depth in range(3, 7):
             self.stair(4, depth)
-        assert "SOMETHING BIG IS BREATHING" in self.captions[-1]
+        assert any("SOMETHING BIG IS BREATHING" in caption for caption in self.captions)
+        assert not any(caption.startswith("FLOOR B") for caption in self.captions), "Ordinary floors must not open modal captions"
         self.quiet_monsters(keep=9)
         chests = [i for i, tile in enumerate(self.dmap()) if tile == 6]
         assert chests
@@ -335,13 +354,11 @@ class Campaign:
         self.play()
         gold = self.sv("gold")
         self.stair(5, 5)
-        before = len(self.captions)
-        self.safe()
-        self.position(self.dmap().index(4))
-        self.until(lambda: len(self.captions) > before, "defeated queen caption")
-        assert "THE QUEEN IS DOWN" in self.captions[-1]
-        assert "BITE THE CAGE TO FREE YOUR FRIEND" in self.captions[-1]
-        self.tick(36)
+        self.stair(4, 6)
+        lcdc = self.boy.memory[0xFF40]
+        row = (0x9C00 if lcdc & 0x40 else 0x9800) + 64
+        assert self.boy.memory[0xFF4A] == 120
+        assert bytes(self.boy.memory[0, row:row + 18]) == b"FIND AND FACE CAGE"
         self.boy.screen.image.save(self.out / "queen-defeated-return.png")
         self.play()
         assert self.boy.memory[queen + 9] == 0 and self.clues == 1
@@ -373,7 +390,9 @@ class Campaign:
         self.boy.memory[self.addr("_ex") + 74] = 4  # actual selected PORTAL spell
         self.sv("mp", 100)
         before = self.trips
-        self.tap("select", 1)
+        self.tap("start", 12)
+        self.boy.screen.image.save(self.out / "dungeon-commands.png")
+        self.select_command("CAST SPELL")
         self.until(lambda: self.trips > before, "portal reset", dialogue=True)
         self.play()
         assert self.depth() == 3 and self.get("_dg_revisit") == 0

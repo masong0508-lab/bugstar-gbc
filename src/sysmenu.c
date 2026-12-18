@@ -29,7 +29,7 @@ static UINT8 confirm_title(void){
     UINT8 i;
     status(opt.autosave ? "WILL AUTOSAVE" : "NO AUTOSAVE");
     txt_win(1);
-    for(i = 0; i < SM_COUNT; i++) txt_line(1, SM_ROW(i), "", SM_W - 2);
+    for(i = SM_ROW(0); i <= SM_ROW(SM_COUNT - 1); i++) txt_line(1, i, "", SM_W - 2);
     txt_line(1, SM_ROW(1), "BACK TO TITLE?", SM_W - 2); txt_line(1, SM_ROW(2), " A: LEAVE", SM_W - 2); txt_line(1, SM_ROW(3), " B: STAY", SM_W - 2);
     txt_win(0);
     for(;;){

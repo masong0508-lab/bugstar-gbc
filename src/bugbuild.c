@@ -130,23 +130,25 @@ static void draw_canvas(const BugLook *l, UINT8 f, UINT8 tc, UINT8 hc, UINT8 W){
    Cells never overlap vertically inside a column: wing cell top = -8, shell top = 8, hat top = -7, face top = 8.
    BugSpr.y is that top + MINI_BIAS so it stays unsigned. Cells keep their old numbers: wings 0..2, shell 4..6, hat 9, face 10. */
 #define MINI_BIAS 8
-static UINT8 mini_px(UINT8 mx, UINT8 my, UINT8 hc, UINT8 *reg){
-    UINT8 cnt[4], rg[4], dx, dy, x, y, v, r, tot, best, i;
-    cnt[0] = cnt[1] = cnt[2] = cnt[3] = 0; rg[1] = rg[2] = rg[3] = 0;
-    for(dy = 0; dy < 2; dy++) for(dx = 0; dx < 2; dx++){
-        x = mx * 2 + dx; y = my * 2 + dy;
-        if(x >= BUG_BW || y >= BUG_BH) continue;
-        v = PX(x, y); if(!v) continue;
-        if(x >= hc * 8){ if(y < 1 || y >= 33) continue; r = y < HEAD_LO ? 2 : 1; }
-        else { if(y >= 32) continue; r = y < 16 ? 3 : 0; }
-        if(!cnt[v]) rg[v] = r;
-        cnt[v]++;
+/* Caller guarantees both columns/rows are inside the preview canvas.
+   Both columns of a 2px block always have the same shell/head region. */
+static UINT8 mini_px(const UINT8 *src,UINT8 my,UINT8 face,UINT8 *reg){
+    UINT8 cnt[4],rg[4],v,r0,r1,tot,best,i;
+    cnt[0]=cnt[1]=cnt[2]=cnt[3]=0;rg[1]=rg[2]=rg[3]=0;
+    r0=face?(my*2<HEAD_LO?2:1):(my<8?3:0);
+    r1=face?(my*2+1<HEAD_LO?2:1):r0;
+#define SAMPLE(offset,region) do{v=src[offset];if(v){if(!cnt[v])rg[v]=region;cnt[v]++;}}while(0)
+    if(!face || my) { SAMPLE(0,r0); SAMPLE(1,r0); }
+    if(my<16 || face) {
+        if(my<16) { SAMPLE(BUG_BW,r1); SAMPLE(BUG_BW+1,r1); }
     }
-    tot = cnt[1] + cnt[2] + cnt[3];
-    if(!tot || (tot < MINI_THR && !(cnt[1] && MINI_THIN))) return 0;
-    best = 1;
-    for(i = 2; i < 4; i++) if(cnt[i] > cnt[best] || (cnt[i] == cnt[best] && MINI_TIE_FILL)) best = i;
-    *reg = rg[best];
+    if(!face && my==16) return 0;
+#undef SAMPLE
+    tot=cnt[1]+cnt[2]+cnt[3];
+    if(!tot || (tot<MINI_THR && !(cnt[1] && MINI_THIN))) return 0;
+    best=1;
+    for(i=2;i<4;i++) if(cnt[i]>cnt[best] || (cnt[i]==cnt[best] && MINI_TIE_FILL)) best=i;
+    *reg=rg[best];
     return best;
 }
 static void mini_cut(UINT8 f, UINT8 hc, UINT8 *used){
@@ -158,7 +160,7 @@ static void mini_cut(UINT8 f, UINT8 hc, UINT8 *used){
         const UINT8 *src = bpx + (UINT16)my * (2 * BUG_BW);
         for(mx = 0; mx < bw + 4; mx++, src += 2){
             if(!(src[0] | src[1] | src[BUG_BW] | src[BUG_BW + 1])) continue;
-            v = mini_px(mx, my, hc, &r);
+            v = mini_px(src, my, mx >= bw, &r);
             if(!v) continue;
             if(mx >= bw){ c = r == 2 ? 9 : 10; cx = mx - (bw - 4); }
             else { c = (r == 3 ? 0 : 4) + (mx >> 3); cx = mx & 7; }

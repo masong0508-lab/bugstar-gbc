@@ -114,7 +114,7 @@ void floor_intro(UINT8 e) BANKED {
       else if(e == 11){ sv.gold += LUCKY(20 + 10 * (UINT16)depth); }
       else if(e == 12){ gain_xp(10 + 6 * (UINT16)depth); }
       dlg_say(0, b); }
-    if(!(EX_SPELL & 0x80)){ EX_SPELL |= 0x80; dlg_say(0, "SELECT CASTS YOUR SPELL. A+SELECT SWITCHES SPELL. B+SELECT DRINKS A POTION."); }
+    if(!(EX_SPELL & 0x80)){ EX_SPELL |= 0x80; dlg_say(0, "A BITES. B RUNS. START OPENS DUNGEON COMMANDS."); }
 }
 
 /* ------------------------------------------------------------ feats */

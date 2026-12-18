@@ -63,6 +63,9 @@ static void dump(const char*t){ fprintf(stdout,"--- %s\n",t); for(int i=0;i<18;i
 static int row_is(int y, int x, const char *want){ for(int i=0; want[i]; i++) if(tmap[y][x+i] != (UINT8)want[i]) return 0; return 1; }
 #define CHECK(c) do{ if(!(c)){ fprintf(stdout,"FAIL line %d: %s\n",__LINE__,#c); fails++; } }while(0)
 int fails;
+static int hp_trait_calls;
+UINT16 __real_tr_hp(UINT16 v);
+UINT16 __wrap_tr_hp(UINT16 v){ hp_trait_calls++; return __real_tr_hp(v); }
 /* ---- dialogue test pad: presses A whenever the "more" arrow is showing, snapshotting the window first */
 static int d_snaps, d_last, d_blips, d_rush_at = -1, d_start;
 static UINT8 d_snap[4][6][20], d_snapa[4][6][20];
@@ -201,6 +204,11 @@ int main(void){
     /* unchanged stats redraw nothing: poke a tile, update, it stays poked */
     wmap[0][4] = 99; hud_update(); CHECK(wmap[0][4] == 99);
     sv.hp = 251; hud_update(); CHECK(wmap[0][4] != 99);
+    { int before = hp_trait_calls;
+      for(int i = 0; i < 60; i++) hud_update();
+      CHECK(hp_trait_calls == before);
+      sv.up[SK_GRIT]++; hud_update(); CHECK(hp_trait_calls == before + 1);
+      sv.up[SK_GRIT]--; hud_update(); CHECK(hp_trait_calls == before + 2); }
     hud_pos(144); CHECK(stub_wy == 144); hud_hide(); CHECK(stub_win == 0); hud_show(); CHECK(stub_win == 1 && stub_wy == HUD_Y);
     /* ---- dialogue: word wrap */
     { const char *p; char l[20]; UINT8 n;
@@ -255,6 +263,7 @@ int main(void){
       CHECK(sq_snap[0][0][0] == T_BOX_TL && sq_snap[0][0][SM_W - 1] == T_BOX_TR && sq_snap[0][SM_H - 1][0] == T_BOX_BL && sq_snap[0][SM_H - 1][SM_W - 1] == T_BOX_BR);
       CHECK(sq_is(0, 1, 1, "SYSTEM") && sq_is(0, 3, 2, "RESUME") && sq_is(0, 4, 2, "GUIDE") && sq_is(0, 5, 2, "STATUS") && sq_is(0, 6, 2, "SAVE") && sq_is(0, SM_ROW(4), 2, "OPTIONS") && sq_is(0, SM_ROW(5), 2, "MY BUG") && sq_is(0, SM_ROW(6), 2, "SKILLS") && sq_is(0, SM_ROW(7), 2, "EXTRAS") && sq_is(0, SM_ROW(8), 2, "FEATS") && sq_is(0, SM_ROW(9), 2, "TO TITLE"));
       CHECK(sq_snap[0][3][1] == T_CURSOR && sq_snap[0][4][1] == ' ');
+      CHECK(sq_is(0, SM_ROW(3) + 1, 1, "MANAGE") && sq_is(0, SM_ROW(8) + 1, 1, "LEAVE"));
       CHECK(sq_is(0, SM_H - 2, 1, "B: PLAY ON"));  /* system help is drawn in the overlay */
       CHECK(wamap[0][0] == TXT_WHITE);
     }

@@ -107,8 +107,10 @@ void sm_slide(UINT8 from, UINT8 to) BANKED{   /* Open and close in at most eight
 void sm_draw(UINT8 sel) BANKED{
     UINT8 i;
     txt_win(1);
-    txt_line(1, SM_ROW(3) + 1, "", SM_W - 2);
-    txt_line(1, SM_ROW(8) + 1, "", SM_W - 2);
+    txt_line(1, SM_ROW(3) + 1, "MANAGE", SM_W - 2);
+    txt_line(1, SM_ROW(8) + 1, "LEAVE", SM_W - 2);
+    txt_color(1, SM_ROW(3) + 1, SM_W - 2, 1, TXT_GREY);
+    txt_color(1, SM_ROW(8) + 1, SM_W - 2, 1, TXT_GREY);
     for(i = 0; i < SM_COUNT; i++){
         txt_line(1, SM_ROW(i), i == sel ? S_CURSOR : " ", 1);
         txt_line(2, SM_ROW(i), item[sm_order[i]], SM_W - 3);

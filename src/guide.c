@@ -54,8 +54,8 @@ void guide_objective(UINT8 home, INT8 dx, INT8 dy, UINT8 ready, UINT8 note) BANK
         if(dy) *out++ = *(dy < 0 ? S_ARROW_UP : S_ARROW_DN);
         if(dx) *out++ = *(dx < 0 ? S_ARROW_L : S_CURSOR);
         *out++ = ' ';
-        out = u16s(out, range);
-        scat(out, range == 1 ? " TILE" : " TILES");
+        if(home || range != 1) out = u16s(out, range);
+        scat(out, !home && range == 1 ? "STEP ON" : range == 1 ? " TILE" : " TILES");
     }
     txt_win(1);
     txt_line(0, 2, line, 20);

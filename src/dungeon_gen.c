@@ -144,19 +144,11 @@ UINT8 dg_stair_step(UINT8 tile, UINT8 *was_on) BANKED {
     return !hell && !pit && depth > 1 ? DG_UP : DG_EXIT;
 }
 void dg_floor_intro(void) BANKED {
-    char *b, *d;
     if(pit) return;
-    wram_bank(1); b = WRAM_AT(WRAM_TXT, char);
-    if(depth == floors && mon[NMON - 1].alive) banner(BN_QUEEN);
-    d = scat(b, "FLOOR B"); d = u16s(d, depth); d = scat(d, " OF "); d = u16s(d, floors);
-    if(depth == floors){
-        if(mon[NMON - 1].alive) scat(d, ". SOMETHING BIG IS BREATHING DOWN HERE.");
-        else {
-            Room *r = &rooms[nrooms - 1]; d = scat(d, ". THE QUEEN IS DOWN. ");
-            scat(d, DM(r->x + r->w / 2, r->y + 1) == D_FREED ? "YOUR FRIEND IS FREE." : "BITE THE CAGE TO FREE YOUR FRIEND.");
-        }
+    if(depth == floors && mon[NMON - 1].alive && !dg_revisit){
+        banner(BN_QUEEN);
+        dlg_say(0, "SOMETHING BIG IS BREATHING DOWN HERE.");
     }
-    dlg_say(0, b);
     if(!dg_revisit) floor_intro(evt);
 }
 

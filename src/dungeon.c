@@ -31,6 +31,7 @@
 
 #include "dungeon_int.h"
 #include "dungeon_extra.h"
+#include "dungeon_commands.h"
 typedef char dg_vram_layout[(MON_TILE0 >= DG_NTILES && !(MON_TILE0 & 1) && MON_TILE0 + MON_NTILES + DG_EXTRA_TILES <= PET_TILE) ? 1 : -1];
 
 Room   rooms[NROOM]; UINT8 nrooms;
@@ -246,8 +247,11 @@ static void cast(void){
         if(d) spell_hit(m, d);
     }
 }
+/* Share the exact bite point between collision and the post-Queen prompt. */
+#define BITE_X ((INT16)bx + (face == 0 ? 16 : face == 1 ? -16 : 0))
+#define BITE_Y ((INT16)by + (face == 2 ? -16 : face == 3 ? 12 : 0))
 static void do_bite(void){
-    UINT8 i; INT16 hx = (INT16)bx + (face == 0 ? 16 : face == 1 ? -16 : 0), hy = (INT16)by - 6 + (face == 2 ? -16 : face == 3 ? 12 : 0);
+    UINT8 i; INT16 hx = BITE_X, hy = BITE_Y - 6;
     UINT16 active=0, bit=1; /* a bite only strikes monsters alive when it began */
     for(i=0;i<NMON;i++,bit<<=1) if(mon[i].alive) active|=bit;
     for(i=0,bit=1;i<NMON;i++,bit<<=1){
@@ -282,7 +286,7 @@ static void do_bite(void){
                   boss_clue_seen = 1; boss_evidence(sv.cores);
               }
               { char lb[40]; lb[0] = 0; if(loot_chest(depth, lb)){ dlg_say(0, lb); } else
-              if(rndn(3) == 0 && sv.potions < 9){ sv.potions++; dlg_say(0, "GOLD AND A POTION! (B+SELECT DRINKS IT)"); }
+              if(rndn(3) == 0 && sv.potions < 9){ sv.potions++; dlg_say(0, "GOLD AND A POTION! USE IT FROM START."); }
               else { d = scat(b, "THE CHEST HOLDS "); d = u16s(d, g); scat(d, " GOLD"); dlg_say(0, b); } } }
           else if(DM(tx, ty) == D_CAGE){
               UINT8 q; for(q = 0; q < NMON; q++) if(mon[q].alive && mon[q].kind == K_QUEEN) break;
@@ -403,7 +407,7 @@ static UINT8 pit_tick(void){                                        /* the next 
 }
 /* ------------------------------------------------------------ the floors */
 static int play_floor(void){                                       /* returns DG_* when this floor is left */
-    UINT8 k, ox, oy, was_on = 1;
+    UINT8 k, ox, oy, was_on = 1, cage_hint = 255, select_pending = 0, arrival = 0;
     { UINT8 i; for(i = 0; i < NFX; i++) fxs[i].t = 0; }
     fade_out(); DISPLAY_OFF; dg_make_floor(); enter_gfx(); hud_init(); music(depth == floors || pit ? MUS_BOSS : MUS_DUNGEON_K(kind)); bugspr_load(&sv.look); SHOW_BKG; SHOW_SPRITES;
     show_bug(); fade_in();
@@ -412,6 +416,9 @@ static int play_floor(void){                                       /* returns DG
     { Room *r = &rooms[nrooms - 1]; bx = ((UINT16)(r->x + r->w / 2) << 4) + 8; by = ((UINT16)(r->y + r->h - 1) << 4) + 12; }
 #endif
     dg_floor_intro();
+    if(!pit && depth < floors){
+        dungeon_arrival_caption(depth, floors); arrival = 90;
+    }
     pet_reset(bx, by); lb_reset();
     for(;;){
         input_poll(); k = keys; step++;
@@ -428,17 +435,28 @@ static int play_floor(void){                                       /* returns DG
         if(pit && pit_tick()) return DG_WIN;
         camera(); scroll_fill();
         ox = (UINT8)(bx >> 4); oy = (UINT8)((by - 2) >> 4);
-        if(sv.potions < 9 && DM(ox, oy) == D_POTION){ set_mt(ox, oy, (rnd8() & 1) ? D_FLOOR : D_FLOOR2); sv.potions++; sfx(SFX_PICK); dlg_say(0, "A HEALTH POTION! B+SELECT DRINKS IT."); }
+        if(sv.potions < 9 && DM(ox, oy) == D_POTION){ set_mt(ox, oy, (rnd8() & 1) ? D_FLOOR : D_FLOOR2); sv.potions++; sfx(SFX_PICK); dlg_say(0, "A HEALTH POTION! USE IT FROM START."); }
         { UINT8 r = dg_stair_step(DM(ox, oy), &was_on); if(r){ sfx(SFX_STAIRS); return r; } }
-        if((HIT(J_SELECT) && (k & J_A)) || (HIT(J_A) && (k & J_SELECT))){ EX_SPELL = (EX_SPELL & 0x80) | spell_next(EX_SPELL & 15); { char b[24]; b[0] = 0; spell_label(EX_SPELL & 15, b); dlg_say(0, b); } }
-        else if(HIT(J_SELECT) && (k & J_DOWN)){ char lb[28]; loot_eat(lb); dlg_say(0, lb); }
-        else if(HIT(J_SELECT) && !(k & J_B)){ cast(); if(portal_go) return DG_EXIT; }
-        else if(HIT(J_SELECT)){ char lb[28]; lb[0] = 0; loot_quaff(lb); dlg_say(0, lb); }
-        if(!((UINT8)frames32() & 127) && loot_regen()) dlg_say(0, "YOU ARE HUNGRY. EAT! (SELECT+DOWN)");
+        /* A bare Select is committed on release; pressing Select first
+           in a shortcut can no longer spend MP before the second key. */
+        if(HIT(J_SELECT)) select_pending = 1;
+        if(select_pending){
+            if((k & J_SELECT) && (k & J_A)){
+                char b[24]; select_pending = 0;
+                EX_SPELL = (EX_SPELL & 0x80) | spell_next(EX_SPELL & 15);
+                spell_label(EX_SPELL & 15, b); dlg_say(0, b);
+            } else if((k & J_SELECT) && (k & (J_DOWN | J_B))){
+                select_pending = 0; dungeon_item(k & J_DOWN);
+            } else if(!(k & J_SELECT)){
+                select_pending = 0; cast(); if(portal_go) return DG_EXIT;
+            }
+        }
+        if(!((UINT8)frames32() & 127) && loot_regen()) dlg_say(0, "HUNGRY? START > EAT FOOD");
         wait_vbl_done();
         shake_tick(); SCX_REG = (UINT8)cam_x + shake_x; SCY_REG = (UINT8)cam_y + shake_y;
         show_bug(); show_mons(); show_bite(); pet_push(bx, by); { UINT8 po[3]; po[0] = 2; po[1] = 3; po[2] = 15; pet_draw(po, cam_x, cam_y, 0); }
         hud_update();
+        if(arrival && !--arrival && WY_REG == HUD_Y - 8) hud_pos(HUD_Y);
         if(opt.minimap && !((UINT8)frames32() & 15)) stairs_hint();
         while(stop){ stop--; wait_vbl_done(); }
 #ifdef TEST_FAINT
@@ -448,10 +466,29 @@ static int play_floor(void){                                       /* returns DG
         if(depth == floors){ UINT8 q; for(q = 0; q < NMON; q++) if(mon[q].alive && mon[q].kind == K_QUEEN) break;
             if(q == NMON && mon[NMON - 1].kind == K_QUEEN && ground_at(bx, by) != D_CAGE){     /* the queen is down: has the cage been bitten open? (one look at where make_floor put it; this used to scan all 1024 tiles every frame) */
                 Room *r = &rooms[nrooms - 1];
-                if(DM(r->x + r->w / 2, r->y + 1) == D_FREED) return DG_WIN; } }
+                UINT8 cx = r->x + r->w / 2, cy = r->y + 1;
+                UINT8 cell = DM(cx, cy);
+                if(cell == D_FREED) return DG_WIN;
+                if(cell == D_CAGE){
+                    UINT8 ready = !atk && !(k & J_SELECT)
+                        && ((UINT16)BITE_X >> 4) == cx && ((UINT16)BITE_Y >> 4) == cy;
+                    if(cage_hint != ready || WY_REG != HUD_Y - 8){
+                        txt_win(1); txt_line(0, 2, ready ? "A: BITE CAGE" : "FIND AND FACE CAGE", 20);
+                        txt_color(0, 2, 20, 1, TXT_GOLD); txt_win(0);
+                        hud_pos(HUD_Y - 8); cage_hint = ready;
+                    }
+                }
+            }
+        }
         if(HIT(J_START)){
-            if(sysmenu_run(redraw) == SYS_TITLE) return DG_TITLE;
-            bugspr_load(&sv.look);
+            UINT8 action;
+            select_pending = 0; arrival = 0;
+            action = dungeon_commands();
+            if(action == DC_SYSTEM){
+                if(sysmenu_run(redraw) == SYS_TITLE) return DG_TITLE;
+                bugspr_load(&sv.look);
+            } else if(action == DC_CAST){ cast(); if(portal_go) return DG_EXIT; }
+            else if(action == DC_POTION || action == DC_EAT) dungeon_item(action == DC_EAT);
         }
     }
 }
